@@ -1,5 +1,14 @@
 # Změny
 
+## 0.8.8
+
+- **Klepnutí nic nepřepíná:** u všech prvků na mapě se nejdřív otevřou podrobnosti a ovládá se až v nich. Dřív klepnutí rovnou zapínalo a vypínalo světla a televize.
+- **Klimatizace a tepelné čerpadlo bez textu:** co dělají, ukazuje jen pohyblivý proud vzduchu. Vypnuté nebo v klidu neukazují nic. Kdo chce slova nebo teplotu, zapne si je u kusu v nastavení integrace.
+- **Radiátor sálá** místo oranžového obdélníku.
+- **Podlahové topení, bojler, kotle a tepelné čerpadlo** se při ohřevu hýbou. Bojler a kotle se teď k propojení nabízejí samy a stačí jim i zásuvka nebo měření spotřeby.
+
+Nové kresby potřebují v radaru program 0.11.2. Zbytek funguje i se starším.
+
 ## 0.8.7
 
 - **Klimatizace a tepelné čerpadlo:** u kusu je teď vždy napsané, co právě dělá: Chladí, Topí, Odvlhčuje, Větrá, Odmrazuje, V klidu nebo Vypnuto. Pozná to i u klimatizace, která do Home Assistantu posílá jen zvolený režim.

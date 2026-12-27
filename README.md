@@ -43,9 +43,9 @@ Když se zóna jmenuje stejně jako nábytek, dostane její čidlo příponu, t�
 
 Karta kreslí světlo ve skutečné barvě a jasu, obrazovku televize podle toho, jestli hraje, a radiátor oranžově, když topí. U okna na stránce radaru zvolíš, jestli má čidlo otevření a jaké má stínění (vodorovné nebo svislé žaluzie, roleta, závěs), u dveří čidlo otevření. Otevřené okno a dveře jsou na mapě oranžově, zavřené dveře mají křídlo ve zdi. Stínění je lišta podél okna, vyplněná podle toho, jak moc je zatažené.
 
-Klimatizace ukazuje modrý proud vzduchu, když chladí, a oranžový, když topí. Garážová vrata ukazují, jak moc jsou otevřená, podle ovládání vrat nebo podle čidla. Robotický vysavač, ventilátor a čistička se zvýrazní, když běží.
+Klimatizace a tepelné čerpadlo ukazují modrý proud vzduchu, když chladí, a oranžový, když topí. Když jsou vypnuté nebo v klidu, neukazují nic. Radiátor sálá, u podlahového topení postupuje teplo hadem, v bojleru a kotli je vidět ohřev. Bojler nebo topení jde propojit i se zásuvkou nebo s měřením spotřeby: topí, když bere víc než 10 W. Garážová vrata ukazují, jak moc jsou otevřená, podle ovládání vrat nebo podle čidla. Robotický vysavač, ventilátor a čistička se zvýrazní, když běží.
 
-Klepnutí na světlo nebo televizi je zapne nebo vypne, podržení otevře podrobnosti. U ostatních prvků otevře podrobnosti už klepnutí, aby se topení, pračka nebo žaluzie nepřepnuly omylem.
+Klepnutí na cokoli na mapě vždy jen otevře podrobnosti, ovládá se až v nich. Z mapy se nic nezapne ani nevypne omylem.
 
 Propojení vydrží i přesunutí a přejmenování prvku ve výkresu. Radar o stavu entit nic neví, na jeho vlastní stránce jsou jen značky.
 

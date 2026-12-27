@@ -1,7 +1,7 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.8.7"
+VERSION = "0.8.8"
 REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"
 CONF_MAC = "mac"
 CONF_AREA = "area"

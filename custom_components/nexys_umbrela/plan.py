@@ -107,12 +107,12 @@ def seats(text: str) -> list[Seat] | None:
 
 # Co se nabízí, i když to ve výkresu není zaškrtnuté. Stejné pravidlo má stránka radaru.
 TV = re.compile(r"telev|^tv|\stv")
-HEATER = re.compile(r"radiát|topen")
+HEATER = re.compile(r"radiát|topen|bojler|kotel")
 
 
 WALLS = ("nahoře", "dole", "vlevo", "vpravo")
 # Kusy s druhem uloženým přímo, které se k propojení nabízejí samy
-DRAWN = {"tv": "tv", "radiator": "heater", "ac": "ac", "heatpump": "ac", "heatpumpin": "ac", "gasboiler": "heater", "gdoor": "gate", "vacuum": "vacuum"}
+DRAWN = {"tv": "tv", "radiator": "heater", "ac": "ac", "heatpump": "ac", "heatpumpin": "ac", "gasboiler": "heater", "boiler": "heater", "stoveboiler": "heater", "floorheat": "heater", "gdoor": "gate", "vacuum": "vacuum"}
 SHADES = {1: "žaluzie", 2: "svislé žaluzie", 3: "roleta", 4: "závěs"}
 
 

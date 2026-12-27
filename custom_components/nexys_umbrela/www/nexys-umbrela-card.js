@@ -36,11 +36,15 @@ function inPage(theme) {
   // Kus, který si stav kreslí sám (stránka od verze 0.10.1): klimatizace, garážová vrata, vysavač, ventilátor
   const ownNow = it => { try { return it.t === 'F' && !it.lk && K[artOf(it)].now; } catch (_) { return null; } };
   // Vrata s čidlem místo ovládání jsou jen otevřená, nebo zavřená
-  const nowOf = d => ({ on: d.ok && (d.mode ? d.mode !== 'idle' : d.on), mode: d.mode, pos: !d.ok ? null : d.pos === undefined ? (d.on ? 100 : 0) : d.pos });
+  // Topení (radiátor, bojler, kotel, podlaha) jen topí, nebo ne; běh jde poznat i podle spotřeby ve wattech
+  const warms = it => { try { return K[artOf(it)].ha === 'heater'; } catch (_) { return false; } };
+  const nowOf = (d, it) => ({ on: d.ok && (warms(it) ? d.on || d.watts > 10 : d.mode ? d.mode !== 'idle' : d.on || (d.watts > 10 && !!K[artOf(it)].moves)), mode: warms(it) ? undefined : d.mode, pos: !d.ok ? null : d.pos === undefined ? (d.on ? 100 : 0) : d.pos });
   const isHeat = it => !it.lk && artOf(it) === 'radiator', HOT = [255, 112, 40];
   // LED u nábytku (stránka od verze 0.9.17) je světlo navíc, má číslo kusu s písmenem l
   const linked = () => view.lights === false ? [] : R().items.filter(i => i.t === 'F').flatMap(i => [...(devs[i.id] ? [i] : []), ...(i.le && devs[i.id + 'l'] && typeof ledOf === 'function' ? [ledOf(i, R())] : [])]);
   const playing = () => { try { return !still.matches && linked().some(i => isTv(i) && devs[i.id].tv === 'play'); } catch (_) { return false; } };
+  // Něco topí, chladí nebo se točí: kresba se hýbe
+  const moves = () => { try { return !still.matches && linked().some(i => ownNow(i) && K[artOf(i)].moves && nowOf(devs[i.id], i).on); } catch (_) { return false; } };
   const FADE = [[0, 1], [.2, .8], [.45, .45], [.7, .17], [.88, .04], [1, 0]];
   const stops = (g, list, tint, much = 1) => { for (const [at, a] of list) g.addColorStop(at, tint(a * much)); return g; };
   // Kužel s měkkými okraji: kruh, ze kterého zůstane jen výseč. Stačí poloviční rozlišení.
@@ -124,7 +128,7 @@ function inPage(theme) {
     text(label, x, y, '#ecf4ff', 11);
     return [x - half, x + half, y - 8, y + 8];
   };
-  // Klepnutí na nábytek ovládá jeho LED. Má-li kus i vlastní entitu, zůstane jí štítek s hodnotou, bez štítku pravá třetina.
+  // Klepnutí na nábytek otevře jeho LED. Má-li kus i vlastní entitu, zůstane jí štítek s hodnotou, bez štítku pravá třetina.
   // U televize je to obráceně: klepnutí patří televizi a LED má pravou třetinu. Obdélníky jsou [x1, x2, y1, y2].
   const whole = (a, b) => a && b ? [Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])] : a || b;
   const share = (list, places, tags) => {
@@ -152,7 +156,7 @@ function inPage(theme) {
     const list = linked();
     for (const it of list) {
       const d = devs[it.id];
-      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it) || isScreen(it)) out.tv[it.id] = d.on; else if (isHeat(it)) out.heat[it.id] = d.on; else if (ownNow(it)) out.state[it.id] = nowOf(d);
+      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it) || isScreen(it)) out.tv[it.id] = d.on; else if (ownNow(it)) out.state[it.id] = nowOf(d, it); else if (isHeat(it)) out.heat[it.id] = d.on;
     }
     out.dark = darkness(list);
     out.dusk = evening(list);
@@ -167,20 +171,20 @@ function inPage(theme) {
     const at = canvas.getBoundingClientRect(), now = [], w = at.width;
     // Přiblížená mapa: co je mimo výřez, nejde klepnout
     const seen = e => e && (e[0] + e[1]) / 2 > 0 && (e[0] + e[1]) / 2 < w && (e[2] + e[3]) / 2 > 0 && (e[2] + e[3]) / 2 < at.height ? e : null;
-    const add = (id, [x1, x2, y1, y2], tap) => now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1), tap]);
+    const add = (id, [x1, x2, y1, y2]) => now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1)]);
     for (const it of wins()) {
       const e = seen(places.get(it.id));
       if (!e) continue;
       const label = said(it);
       if (label) plate(label, (e[0] + e[1]) / 2, (e[2] + e[3]) / 2, 0, w);
-      add(devs[it.id + 'c'] ? it.id + 'c' : it.id, e, false);
+      add(devs[it.id + 'c'] ? it.id + 'c' : it.id, e);
     }
     const list = linked(), tags = new Map();
     for (const it of list) {
       const e = seen(places.get(it.id)), label = told(it, devs[it.id]);
       if (e && label) tags.set(it.id, plate(label, (e[0] + e[1]) / 2, Math.min(at.height - 9, e[3] + 8), 0, w));
     }
-    for (const [id, e] of share(list, places, tags)) if (seen(e)) add(id, e, list.some(i => i.id === id && (i.lk || isTv(i))));
+    for (const [id, e] of share(list, places, tags)) if (seen(e)) add(id, e);
     tell(now);
     const yaw = D3.yaw();
     if (yaw !== facingYaw) { facingYaw = yaw; send({ yaw }); }
@@ -191,7 +195,7 @@ function inPage(theme) {
     const key = JSON.stringify([w, h, b, light, view.dim, view.lights, list.map(i => [i, devs[i.id]])]);
     if (baked?.key === key) return baked;
     const layer = () => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); const x = c.getContext('2d'); x.beginPath(); x.rect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); x.clip(); return [c, x]; };
-    const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : i.lk === 4 ? .15 + .85 * devs[i.id].level : .4 + .6 * devs[i.id].level;
+    const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && !ownNow(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : i.lk === 4 ? .15 + .85 * devs[i.id].level : .4 + .6 * devs[i.id].level;
     // LED má sytější barvu a silnější záři, ať je při plném jasu dobře vidět
     const tone = i => { const c = devs[i.id].rgb || WHITE; return i.lk === 4 && light ? c.map(v => Math.max(0, Math.round(255 - (255 - v) * 1.6))) : c; };
     baked = { key, list, colour: null, shade: null };
@@ -213,7 +217,8 @@ function inPage(theme) {
     return baked;
   };
   const put = (c, alpha = 1) => { if (!c) return; ctx.save(); ctx.globalAlpha = alpha; ctx.drawImage(c, 0, 0); ctx.restore(); };
-  const under = (o, b) => put(bake(o, b).colour);
+  const own = (it, o, k) => facing(it, backOf(it, o, shortBack(K[artOf(it)])) || 1, (W, H) => ownNow(it).call(K[artOf(it)], { W, H, k, ...nowOf(devs[it.id], it) }));
+  const under = (o, b) => { const { colour, list } = bake(o, b); put(colour); for (const it of list) if (ownNow(it) && K[artOf(it)].floor) own(it, o, unit()); };
   const over = (o, b) => {
     const { shade, colour, list } = bake(o, b), k = unit(), t = performance.now() / 1000;
     put(shade); put(colour, .5);
@@ -242,7 +247,7 @@ function inPage(theme) {
           g.addColorStop(0, 'rgb(59,130,246)'); g.addColorStop(.5, 'rgb(34,211,238)'); g.addColorStop(1, 'rgb(168,85,247)');
           ctx.fillStyle = g; ctx.fillRect(0, y0, W, thick);
         });
-      } else if (isHeat(it)) {
+      } else if (isHeat(it) && !ownNow(it)) {   // stránka před 0.11.2
         // Kreslí se znovu i studené, protože bývá schované pod gaučem nebo stolem
         ctx.save(); ctx.translate(x, y); ctx.rotate((it.a || 0) * Math.PI / 180);
         const W = it.s * k, H = it.h * k, wide = W >= H, edge = d.on ? `rgb(${HOT})` : '#8fa9c1';
@@ -250,7 +255,7 @@ function inPage(theme) {
         for (let n = 7, L = wide ? W : H; n < L - 4; n += 7) wide ? line(n - W / 2, -H * .32, n - W / 2, H * .32, edge, 1) : line(-W * .32, n - H / 2, W * .32, n - H / 2, edge, 1);
         ctx.restore();
       } else if (ownNow(it)) {
-        facing(it, backOf(it, o, shortBack(K[artOf(it)])) || 1, (W, H) => ownNow(it).call(K[artOf(it)], { W, H, k, ...nowOf(d) }));
+        if (!K[artOf(it)].floor) own(it, o, k);
       } else if (it.lk && d.on) {
         const c = `rgb(${d.rgb || WHITE})`;
         if (it.lk === 4) {
@@ -283,10 +288,10 @@ function inPage(theme) {
     const at = canvas.getBoundingClientRect(), now = [], places = new Map();
     for (const it of o.items) if (it.t === 'F') { const q = boxOf([it]); places.set(it.id, [b.x1 + q.x * k, b.x1 + (q.x + q.s) * k, b.y1 + q.y * k, b.y1 + (q.y + q.h) * k]); }
     for (const it of list) if (!places.has(it.id)) { const q = boxOf([it]); places.set(it.id, [b.x1 + q.x * k, b.x1 + (q.x + q.s) * k, b.y1 + q.y * k, b.y1 + (q.y + q.h) * k]); }
-    for (const [id, [x1, x2, y1, y2]] of share(list, places, tags)) now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1), list.some(i => i.id === id && !!(i.lk || isTv(i)))]);
+    for (const [id, [x1, x2, y1, y2]] of share(list, places, tags)) now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1)]);
     for (const it of holes) {
       const g = openingPx(it), x = Math.min(g.x1, g.x2, g.x1 + g.nx * 16), y = Math.min(g.y1, g.y2, g.y1 + g.ny * 16);
-      now.push([devs[it.id + 'c'] ? it.id + 'c' : it.id, Math.round(at.left + x), Math.round(at.top + y), Math.round(Math.abs(g.x2 - g.x1) || 16), Math.round(Math.abs(g.y2 - g.y1) || 16), false]);
+      now.push([devs[it.id + 'c'] ? it.id + 'c' : it.id, Math.round(at.left + x), Math.round(at.top + y), Math.round(Math.abs(g.x2 - g.x1) || 16), Math.round(Math.abs(g.y2 - g.y1) || 16)]);
     }
     tell(now);
   };
@@ -322,13 +327,13 @@ function inPage(theme) {
   const state = (id, v) => ({ id, value: v, state: v === true ? 'ON' : v === false ? 'OFF' : String(v) });
   Object.defineProperty(window, 'localStorage', { value: { umbrelaTheme: theme }, configurable: true });
   Object.defineProperty(window, 'innerHeight', { get: () => max, configurable: true });
-  // Hrající televize se překresluje 9× za sekundu. Karta bývá chvíli bez šířky (otevírané okno, skrytá záložka) a kreslení by se na tom zastavilo
+  // Hrající televize se překresluje 9× za sekundu, topení a ventilátory 12×. Karta bývá chvíli bez šířky (otevírané okno, skrytá záložka) a kreslení by se na tom zastavilo
   const solid = () => { try { return v3; } catch (_) { return false; } };
   // Kreslí se úsporně: 30× za sekundu, když se někdo hýbe, v klidu jen 2× (stopy pomalu mizí)
   let drawn = 0;
   const moving = () => { try { return solid() && D3.busy || [...people.values()].some(p => Math.hypot(p.tx - p.x, p.ty - p.y) > .01); } catch (_) { return true; } };
   const frame = window.requestAnimationFrame.bind(window), next = work => frame(time => {
-    if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (playing() && !solid() ? 110 : 500) && !moving())) return void next(work);
+    if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (moves() ? 80 : playing() && !solid() ? 110 : 500) && !moving())) return void next(work);
     drawn = time;
     try { work(time); } catch (_) { next(work); }
   });
@@ -475,17 +480,17 @@ class NexysUmbrelaCard extends HTMLElement {
   // Text u kusu na mapě. Bez vlastního výběru jen to nejdůležitější podle druhu entity.
   _label(entity, show, s, level, on, id) {
     const domain = entity.split('.')[0], extra = (show?.extra || []).map(e => this._value(this._hass.states[e])), air = domain === 'climate' && this._cools(id, s);
-    const what = show?.what || [{ light: 'brightness', climate: 'target', water_heater: 'target', media_player: 'none', switch: 'none', input_boolean: 'none', remote: 'none', cover: 'position' }[domain] || (['window', 'door', 'garage_door', 'opening'].includes(s.attributes.device_class) ? 'none' : 'state')];
+    const what = show?.what || (air ? ['none'] : null) || [{ light: 'brightness', climate: 'target', water_heater: 'target', media_player: 'none', switch: 'none', input_boolean: 'none', remote: 'none', cover: 'position' }[domain] || (['window', 'door', 'garage_door', 'opening'].includes(s.attributes.device_class) ? 'none' : 'state')];
     const one = {
-      state: () => this._value(s),
+      // Klimatizace a tepelné čerpadlo ukazují stav kresbou. Slovem jen na přání v nastavení, a vypnuté nikdy.
+      state: () => air ? this._doing(s) : this._value(s),
       brightness: () => on && (show?.what || level < .995) ? `${Math.max(1, Math.round(level * 100))} %` : '',
       target: () => s.state === 'off' ? '' : this._attribute(s, 'temperature'),
       current: () => this._attribute(s, 'current_temperature'),
       position: () => { const p = s.attributes.current_position; return Number.isFinite(p) && (show?.what || (p > 0 && p < 100)) ? `${p} %` : ''; },
       media_title: () => on ? this._attribute(s, 'media_title') : '',
     };
-    // U klimatizace a tepelného čerpadla vždy napřed to, co právě dělá
-    const text = [...(what.includes('none') ? [] : [...(air ? [this._doing(s)] : []), ...what.filter(w => !air || w !== 'state').map(w => one[w]?.() || '')]), ...extra].filter(Boolean).join(' · ');
+    const text = [...(what.includes('none') ? [] : what.map(w => one[w]?.() || '')), ...extra].filter(Boolean).join(' · ');
     return text.length > 42 ? text.slice(0, 41) + '…' : text;
   }
   // Zapnuto, hraje, topí
@@ -522,7 +527,7 @@ class NexysUmbrelaCard extends HTMLElement {
   }
   _doing(s) {
     if (['unavailable', 'unknown'].includes(s.state)) return 'Nedostupné';
-    if (s.state === 'off') return 'Vypnuto';
+    if (s.state === 'off') return '';
     if (s.attributes.hvac_action === 'defrosting') return 'Odmrazuje';
     return { cool: 'Chladí', heat: 'Topí', dry: 'Odvlhčuje', fan: 'Větrá', idle: 'V klidu' }[this._air(s)];
   }
@@ -534,7 +539,9 @@ class NexysUmbrelaCard extends HTMLElement {
       if (!s) continue;
       const on = this._active(entity, s), { brightness, rgb_color: rgb } = s.attributes, show = this._scene.show?.[id];
       const level = on && brightness > 0 ? brightness / 255 : 1;
-      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on, id), auto: !show && !(entity.startsWith('climate.') && this._cools(id, s)), ok: !['unavailable', 'unknown'].includes(s.state) };
+      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on, id), auto: !show, ok: !['unavailable', 'unknown'].includes(s.state) };
+      const power = { W: 1, kW: 1000 }[s.attributes.unit_of_measurement];
+      if (power) out[id].watts = Number(s.state) * power || 0;
       if (entity.startsWith('climate.')) out[id].mode = this._air(s);
       if (entity.startsWith('cover.')) {
         const { current_position: p, current_tilt_position: t } = s.attributes;
@@ -681,12 +688,12 @@ class NexysUmbrelaCard extends HTMLElement {
       b.setAttribute('aria-label', `${name}: ${value}`);
     });
   }
-  // Klepnutí přepne světlo nebo televizi, podržení a ostatní kusy otevřou podrobnosti
+  // Klepnutí vždy jen otevře podrobnosti, z mapy se nic nepřepíná
   _spots(list = this._places || []) {
     this._places = list;
     const map = this.shadowRoot.querySelector('.map'), links = this._scene?.links || {}, have = new Map([...map.querySelectorAll('button')].map(b => [b.dataset.id, b]));
     // Větší dole, aby malé světlo nad televizí šlo trefit
-    for (const [n, [id, x, y, w, h, tap]] of [...list].sort((a, b) => b[3] * b[4] - a[3] * a[4]).entries()) {
+    for (const [n, [id, x, y, w, h]] of [...list].sort((a, b) => b[3] * b[4] - a[3] * a[4]).entries()) {
       const entity = links[id], s = this._hass?.states[entity];
       if (!s) continue;
       let b = have.get(String(id));
@@ -695,31 +702,17 @@ class NexysUmbrelaCard extends HTMLElement {
         b = document.createElement('button');
         b.type = 'button';
         b.dataset.id = id;
-        let timer, held = false;
-        const details = () => { clearTimeout(timer); if (!held) { held = true; this._more(b.dataset.entity); } };
-        b.addEventListener('pointerdown', e => { held = false; clearTimeout(timer); if (!e.button) timer = setTimeout(details, 500); });
-        for (const n of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(n, () => clearTimeout(timer));
-        b.addEventListener('contextmenu', e => { e.preventDefault(); details(); });
-        b.addEventListener('click', () => { if (held) held = false; else if (b.dataset.tap) this._toggle(b.dataset.entity); else this._more(b.dataset.entity); });
+        b.addEventListener('contextmenu', e => { e.preventDefault(); this._more(b.dataset.entity); });
+        b.addEventListener('click', () => this._more(b.dataset.entity));
         map.append(b);
       }
-      const W = Math.max(36, w), H = Math.max(36, h), on = this._devices()[id]?.on;
+      const W = Math.max(36, w), H = Math.max(36, h);
       Object.assign(b.style, { left: `${x + (w - W) / 2}px`, top: `${y + (h - H) / 2}px`, width: `${W}px`, height: `${H}px`, zIndex: n + 1 });
       b.dataset.entity = entity;
       b.title = s.attributes.friendly_name || entity;
       b.setAttribute('aria-label', b.title);
-      // Přepínají se jen světla a televize. Topení, pračka nebo žaluzie by se tak spustily či vypnuly omylem.
-      b.dataset.tap = tap ? '1' : '';
-      if (tap) b.setAttribute('aria-pressed', String(!!on)); else b.removeAttribute('aria-pressed');
     }
     for (const b of have.values()) b.remove();
-  }
-  _toggle(entity) {
-    const s = this._hass?.states[entity], domain = entity.split('.')[0];
-    // Televize, která neumí zapnout i vypnout, jen ukáže podrobnosti
-    const can = domain !== 'media_player' || ((s?.attributes.supported_features || 0) & 384) === 384;
-    if (!s || !can || ['unavailable', 'unknown'].includes(s.state)) return void this._more(entity);
-    this._hass.callService('homeassistant', 'toggle', { entity_id: entity });
   }
   async _history() {
     clearTimeout(this._later);
