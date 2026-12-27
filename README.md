@@ -66,7 +66,7 @@ Vypnutí nábytku ho jen skryje, osoby ho obcházejí dál.
 
 ### 3D pohled
 
-Místnost se otáčí tažením do stran. Přiblížíš ji tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl, posuneš dvěma prsty nebo tažením se Shiftem. Tlačítko se šipkou nebo dvojí klepnutí na podlahu vrátí původní pohled. Natočení si pamatuje každý prohlížeč zvlášť. Kreslení výkresu zůstává na stránce radaru v pohledu shora, kde má 3D pohled vlastní zaškrtnutí.
+Místnost se otáčí tažením do stran. Přiblížíš ji tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl, posuneš dvěma prsty nebo tažením se Shiftem. Tlačítko se šipkou nebo dvojí klepnutí na podlahu vrátí původní pohled. Natočení si pamatuje každý prohlížeč zvlášť. Vlastní výchozí pohled se ukládá v nastavení karty: natoč a přibliž náhled a klepni na Uložit současný pohled jako výchozí. Karta se pak všude otevře takhle. Tlačítko v rohu mapy ji roztáhne na celou obrazovku. Kreslení výkresu zůstává na stránce radaru v pohledu shora, kde má 3D pohled vlastní zaškrtnutí.
 
 Osoba na gauči, křesle nebo židli se kreslí jako sedící. Na posteli nejdřív sedí, a když se asi 20 vteřin nehýbe, leží hlavou k polštáři. U každého kusu jde na stránce radaru zvolit, jestli se na něm sedí, leží, nebo nejdřív sedí a pak leží. Je to jen kresba podle nábytku, radar sezení od ležení nerozezná a na počítání osob to nemá vliv.
 

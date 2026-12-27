@@ -137,7 +137,7 @@ DOMAINS = {
     "light": ["light", "switch", "input_boolean"],
     "tv": ["media_player", "remote", "switch", "input_boolean"],
     "heater": ["climate", "water_heater", "switch", "input_boolean", "binary_sensor", "sensor"],
-    "ac": ["climate", "fan", "switch", "input_boolean", "binary_sensor"],
+    "ac": ["climate", "water_heater", "fan", "switch", "input_boolean", "binary_sensor"],
     "gate": ["cover", "binary_sensor"],
     "vacuum": ["vacuum", "switch", "binary_sensor", "sensor"],
     "window": ["binary_sensor", "sensor"],

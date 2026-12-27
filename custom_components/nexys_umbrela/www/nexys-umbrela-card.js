@@ -10,6 +10,8 @@ const DEFAULTS = {
   lights: true, dim: 'lux', dim_lux: 100, climate: true,
 };
 const OWN_DOT = [70, 216, 198];
+// Jak je která mapa právě natočená; nastavení karty si odtud bere výchozí pohled
+const VIEWS = new Map();
 
 // Běží uvnitř stránky radaru ještě před jejím programem. Stránka je oddělená (sandbox),
 // k přihlášení do Home Assistantu se nedostane a do sítě nemusí: na dotazy odpovídá tahle část.
@@ -375,8 +377,9 @@ function inPage(theme) {
 
 class NexysUmbrelaCard extends HTMLElement {
   setConfig(config) {
-    const same = this._config && this.shadowRoot && this._config.radar === config?.radar;
+    const same = this._config && this.shadowRoot && this._config.radar === config?.radar, view = JSON.stringify(this._config?.view);
     this._config = config || {};
+    if (same && view !== JSON.stringify(this._config.view)) this._view3(this._home());
     if (same) return void this._apply();   // stejný radar: mapa běží dál, jen se změní vzhled
     this._stop();
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -388,7 +391,8 @@ class NexysUmbrelaCard extends HTMLElement {
       .note{color:var(--warn);font-size:13px;text-align:center;padding:4px 0}.note:empty{display:none}
       iframe{display:block;width:100%;height:320px;border:0;pointer-events:none;background:transparent}
       .map{position:relative}.map.solid{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.map.solid button{touch-action:pan-y}.map button{position:absolute;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
-      .stage{position:relative}.stage .map{overflow:hidden}.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.zoom[hidden],.zoom button[hidden]{display:none}
+      ha-card.full{position:fixed;inset:0;z-index:9999;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;display:flex;flex-direction:column;justify-content:center;overflow:auto;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}ha-card.full.plain{background:var(--primary-background-color,var(--bg))}ha-card.full details{display:none}
+      .stage{position:relative}.stage .map{overflow:hidden}.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.zoom button[hidden]{display:none}
       .zoom button{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid color-mix(in srgb,var(--edge) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--bg,var(--card-background-color,#fff)) 82%,transparent);color:var(--fg);cursor:pointer;--mdc-icon-size:20px}.zoom button:focus-visible{outline:2px solid var(--fg);outline-offset:1px}
       .map button:hover{background:color-mix(in srgb,var(--fg) 9%,transparent)}.map button:focus-visible,.room button:focus-visible{outline:2px solid var(--fg);outline-offset:1px}
       .room{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 6px;padding:4px 0}.room:empty{display:none}
@@ -399,13 +403,13 @@ class NexysUmbrelaCard extends HTMLElement {
       details[hidden]{display:none}summary{cursor:pointer;padding:9px 2px;font-weight:600}
       .list{max-height:260px;overflow:auto}.list div{display:flex;gap:10px;padding:5px 2px;border-top:1px solid color-mix(in srgb,var(--edge) 22%,transparent)}
       .list time{color:var(--soft);font-variant-numeric:tabular-nums}.list span{flex:1}.list .off{color:var(--soft)}
-    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="stage"><div class="map"></div><div class="zoom" hidden></div></div>
+    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="stage"><div class="map"></div><div class="zoom"></div></div>
       <details><summary>Historie příchodů a odchodů</summary><div class="list"></div></details></ha-card>`;
     this._frame = null;
     this._html = '';
     this.shadowRoot.querySelector('details').addEventListener('toggle', () => this._history());
     this._drag(this.shadowRoot.querySelector('.map'));
-    this.shadowRoot.querySelector('.zoom').append(...[['back', 'mdi:backup-restore', 'Obnovit pohled', () => this._view3(null)], ['', 'mdi:minus', 'Oddálit', () => this._zoom(1 / 1.35)], ['', 'mdi:plus', 'Přiblížit', () => this._zoom(1.35)]].map(([name, icon, title, run]) => {
+    this.shadowRoot.querySelector('.zoom').append(...[['back', 'mdi:backup-restore', 'Obnovit pohled', () => this._view3(this._home())], ['turn', 'mdi:minus', 'Oddálit', () => this._zoom(1 / 1.35)], ['turn', 'mdi:plus', 'Přiblížit', () => this._zoom(1.35)], ['wide', 'mdi:fullscreen', 'Celá obrazovka', () => this._full(!this._wide)]].map(([name, icon, title, run]) => {
       const b = document.createElement('button'), i = document.createElement('ha-icon');
       b.type = 'button'; b.className = name; b.title = title; b.setAttribute('aria-label', title); i.setAttribute('icon', icon); b.append(i);
       b.addEventListener('click', () => { run(); this._keep(); });
@@ -433,6 +437,7 @@ class NexysUmbrelaCard extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener('message', this._hear);
     window.removeEventListener('resize', this._size);
+    this._full(false);
     this._stop();
   }
 
@@ -468,8 +473,8 @@ class NexysUmbrelaCard extends HTMLElement {
     return this._hass.formatEntityAttributeValue?.(s, name) ?? (typeof v === 'number' ? `${v} °C` : String(v));
   }
   // Text u kusu na mapě. Bez vlastního výběru jen to nejdůležitější podle druhu entity.
-  _label(entity, show, s, level, on) {
-    const domain = entity.split('.')[0], extra = (show?.extra || []).map(e => this._value(this._hass.states[e]));
+  _label(entity, show, s, level, on, id) {
+    const domain = entity.split('.')[0], extra = (show?.extra || []).map(e => this._value(this._hass.states[e])), air = domain === 'climate' && this._cools(id, s);
     const what = show?.what || [{ light: 'brightness', climate: 'target', water_heater: 'target', media_player: 'none', switch: 'none', input_boolean: 'none', remote: 'none', cover: 'position' }[domain] || (['window', 'door', 'garage_door', 'opening'].includes(s.attributes.device_class) ? 'none' : 'state')];
     const one = {
       state: () => this._value(s),
@@ -479,7 +484,8 @@ class NexysUmbrelaCard extends HTMLElement {
       position: () => { const p = s.attributes.current_position; return Number.isFinite(p) && (show?.what || (p > 0 && p < 100)) ? `${p} %` : ''; },
       media_title: () => on ? this._attribute(s, 'media_title') : '',
     };
-    const text = [...(what.includes('none') ? [] : what.map(w => one[w]?.() || '')), ...extra].filter(Boolean).join(' · ');
+    // U klimatizace a tepelného čerpadla vždy napřed to, co právě dělá
+    const text = [...(what.includes('none') ? [] : [...(air ? [this._doing(s)] : []), ...what.filter(w => !air || w !== 'state').map(w => one[w]?.() || '')]), ...extra].filter(Boolean).join(' · ');
     return text.length > 42 ? text.slice(0, 41) + '…' : text;
   }
   // Zapnuto, hraje, topí
@@ -496,15 +502,29 @@ class NexysUmbrelaCard extends HTMLElement {
     if (domain === 'sensor') return a.unit_of_measurement === '%' && Number(s.state) > 0;   // otevření ventilu
     return s.state === 'on';
   }
-  // Co klimatizace právě dělá. Bez hvac_action se to pozná z režimu a teplot.
+  // Klimatizace nebo tepelné čerpadlo: podle nakresleného kusu, nebo podle toho, že umí chladit
+  _cools(id, s) {
+    const plan = this._scene.plan;
+    if (this._airs?.plan !== plan) this._airs = { plan, ids: new Set([...plan.matchAll(/^I,(\d+),.*\n(?:[CXE],.*\n)*U,0,0,0,0,(?:ac|heatpump|heatpumpin)$/gm)].map(m => m[1])) };
+    return this._airs.ids.has(String(id)) || (s.attributes.hvac_modes || [s.state]).some(m => ['cool', 'heat_cool', 'dry'].includes(m));
+  }
+  // Co právě dělá. Když to zařízení samo nehlásí (hvac_action), platí zvolený režim. Čidlo u stropu ukazuje víc,
+  // než je v místnosti, proto se za hotovo počítá až o 3 stupně přes cíl.
   _air(s) {
     const { hvac_action: act, temperature: want, current_temperature: now } = s.attributes;
+    if (['off', 'unavailable', 'unknown'].includes(s.state)) return 'idle';
     if (act) return { cooling: 'cool', heating: 'heat', preheating: 'heat', defrosting: 'heat', drying: 'dry', fan: 'fan' }[act] || 'idle';
-    const gap = Number.isFinite(want) && Number.isFinite(now) ? now - want : 0;   // teplota už dosažená = stojí
-    if (s.state === 'cool' && gap < -.4 || s.state === 'heat' && gap > .4) return 'idle';
+    const gap = Number.isFinite(want) && Number.isFinite(now) ? now - want : 0;
+    if (s.state === 'cool' && gap < -3 || s.state === 'heat' && gap > 3) return 'idle';
     if (['cool', 'heat', 'dry'].includes(s.state)) return s.state;
     if (['heat_cool', 'auto'].includes(s.state) && Math.abs(gap) > .4) return gap > 0 ? 'cool' : 'heat';
     return s.state === 'fan_only' ? 'fan' : 'idle';
+  }
+  _doing(s) {
+    if (['unavailable', 'unknown'].includes(s.state)) return 'Nedostupné';
+    if (s.state === 'off') return 'Vypnuto';
+    if (s.attributes.hvac_action === 'defrosting') return 'Odmrazuje';
+    return { cool: 'Chladí', heat: 'Topí', dry: 'Odvlhčuje', fan: 'Větrá', idle: 'V klidu' }[this._air(s)];
   }
   // Stav propojených kusů pro mapu
   _devices() {
@@ -514,7 +534,7 @@ class NexysUmbrelaCard extends HTMLElement {
       if (!s) continue;
       const on = this._active(entity, s), { brightness, rgb_color: rgb } = s.attributes, show = this._scene.show?.[id];
       const level = on && brightness > 0 ? brightness / 255 : 1;
-      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on), auto: !show, ok: !['unavailable', 'unknown'].includes(s.state) };
+      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on, id), auto: !show && !(entity.startsWith('climate.') && this._cools(id, s)), ok: !['unavailable', 'unknown'].includes(s.state) };
       if (entity.startsWith('climate.')) out[id].mode = this._air(s);
       if (entity.startsWith('cover.')) {
         const { current_position: p, current_tilt_position: t } = s.attributes;
@@ -568,7 +588,7 @@ class NexysUmbrelaCard extends HTMLElement {
     map.addEventListener('pointerup', end);
     map.addEventListener('pointercancel', end);
     map.addEventListener('click', e => { if (turned) { turned = false; e.stopPropagation(); e.preventDefault(); } }, true);
-    map.addEventListener('dblclick', e => { if (solid() && !e.target.closest('button')) { this._view3(null); this._keep(); } });
+    map.addEventListener('dblclick', e => { if (solid() && !e.target.closest('button')) { this._view3(this._home()); this._keep(); } });
   }
   // Místo na mapě od jejího středu, v dílech šířky a výšky; přiblížení počítá stejně i stránka radaru
   _at(x, y) { const box = this.shadowRoot.querySelector('.map').getBoundingClientRect(); return [(x - box.left) / box.width - .5, (y - box.top) / box.height - .5]; }
@@ -582,16 +602,52 @@ class NexysUmbrelaCard extends HTMLElement {
     if (!t) return;
     this._view3(z < 1.02 ? { yaw: t.yaw, pitch: t.pitch } : { ...t, x: fit((t.x || 0) + x), y: fit((t.y || 0) + y) });
   }
-  _view3(turn) { this._turn = turn; this._tools(); this._frame?.contentWindow?.postMessage({ umbrela: true, turn }, '*'); }
+  // Výchozí pohled z nastavení karty; bez něj se místnost natočí sama
+  _home() {
+    const v = this._config.view, ok = n => Number.isFinite(n);
+    if (!v || !ok(v.yaw) || !ok(v.pitch)) return null;
+    const zoom = ok(v.zoom) ? Math.min(5, Math.max(1, v.zoom)) : 1, most = (zoom - 1) / 2, fit = n => ok(n) ? Math.min(most, Math.max(-most, n)) : 0;
+    return { yaw: v.yaw, pitch: Math.min(80, Math.max(28, v.pitch)), ...(zoom > 1 ? { zoom, x: fit(v.x), y: fit(v.y) } : {}) };
+  }
+  // Celá obrazovka. Karta se přesune do horní vrstvy, mapa se nenačítá znovu. Kde to jde, schová se i lišta prohlížeče.
+  _full(on) {
+    const box = this.shadowRoot?.querySelector('ha-card');
+    if (!box || !!this._wide === on) return;
+    this._wide = on;
+    box.classList.toggle('full', on);
+    const doc = document.documentElement;
+    if (on) {
+      if (box.showPopover) try { box.setAttribute('popover', 'manual'); box.showPopover(); } catch (_) { box.removeAttribute('popover'); }
+      this._esc = e => { if (e.key === 'Escape') this._full(false); };
+      this._left = () => { if (!document.fullscreenElement) this._full(false); };
+      window.addEventListener('keydown', this._esc);
+      if (!document.fullscreenElement && doc.requestFullscreen) Promise.resolve(doc.requestFullscreen()).then(() => {
+        if (!this._wide) return void document.exitFullscreen().catch(() => {});   // mezitím zavřeno
+        this._own = true;
+        document.addEventListener('fullscreenchange', this._left);
+      }).catch(() => { /* aplikace to nedovolí, karta je i tak přes celé okno */ });
+    } else {
+      window.removeEventListener('keydown', this._esc);
+      document.removeEventListener('fullscreenchange', this._left);
+      if (box.hasAttribute('popover')) { try { box.hidePopover(); } catch (_) { /* už zavřené */ } box.removeAttribute('popover'); }
+      if (this._own && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      this._own = false;
+    }
+    const b = box.querySelector('.wide'), title = on ? 'Zavřít celou obrazovku' : 'Celá obrazovka';
+    b.title = title; b.setAttribute('aria-label', title); b.firstChild.setAttribute('icon', on ? 'mdi:fullscreen-exit' : 'mdi:fullscreen');
+    this._send();
+  }
+  _view3(turn) { this._turn = turn; if (this._radar) VIEWS.set(this._radar, turn); this._tools(); this._frame?.contentWindow?.postMessage({ umbrela: true, turn }, '*'); }
   _tools() {
     const box = this.shadowRoot.querySelector('.zoom');
-    box.hidden = !(this._get('solid') && this._solid && this._zooms);
-    box.querySelector('.back').hidden = !this._turn;
+    const turns = this._get('solid') && this._solid && this._zooms;
+    for (const b of box.querySelectorAll('.turn')) b.hidden = !turns;
+    box.querySelector('.back').hidden = !turns || JSON.stringify(this._turn || null) === JSON.stringify(this._home());
   }
   _keep() {
     try { const key = `nexysUmbrelaTurn.${this._radar}`; if (this._turn) localStorage.setItem(key, JSON.stringify(this._turn)); else localStorage.removeItem(key); } catch (_) { /* bez paměti */ }
   }
-  _more(entityId) { this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true })); }
+  _more(entityId) { this._full(false); this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true })); }
   // Hodnoty místnosti nad mapou, jen informace
   _room() {
     const box = this.shadowRoot.querySelector('.room'), { other = [], ...main } = this._scene?.room || {};
@@ -711,6 +767,7 @@ class NexysUmbrelaCard extends HTMLElement {
       this._zooms = e.data.zooms === true;
       try { const t = JSON.parse(localStorage.getItem(`nexysUmbrelaTurn.${this._radar}`)); this._turn = Number.isFinite(t?.yaw) && Number.isFinite(t?.pitch) ? t : null; } catch (_) { this._turn = null; }
       this._send();
+      if (this._home()) this._turn = this._home();   // vlastní výchozí pohled má přednost před naposledy otočeným
       if (this._turn) this._view3(this._turn);
       if (this._scene && this._people) this._update();
     }
@@ -738,7 +795,12 @@ class NexysUmbrelaCard extends HTMLElement {
     view.dim = this._dim();
     this._spots();
     if (Array.isArray(dot) && dot.length === 3) view.dot = '#' + dot.map(v => Math.min(255, Math.max(0, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
-    this._frame.contentWindow.postMessage({ umbrela: true, scene: this._scene, people: this._people, devices: this._devices(), theme: this._theme, view, max: Math.round(window.innerHeight * height / 100) }, '*');
+    this._frame.contentWindow.postMessage({ umbrela: true, scene: this._scene, people: this._people, devices: this._devices(), theme: this._theme, view, max: this._wide ? this._room4() : Math.round(window.innerHeight * height / 100) }, '*');
+  }
+  // Kolik výšky zbývá mapě na celé obrazovce pod nadpisem a hodnotami
+  _room4() {
+    const box = this.shadowRoot.querySelector('ha-card'), css = getComputedStyle(box);
+    return Math.max(200, Math.floor(window.innerHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom) - ['.title', '.room', '.note'].reduce((sum, q) => sum + box.querySelector(q).offsetHeight, 0) - 4));
   }
   _stop() {
     this._run = (this._run || 0) + 1;
@@ -840,7 +902,24 @@ class NexysUmbrelaCardEditor extends HTMLElement {
         this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }));
       });
       this.append(this._form);
+      // Výchozí pohled: natočit náhled (nebo kartu na ploše) a uložit
+      const row = document.createElement('div'), text = document.createElement('div'), use = document.createElement('button'), drop = document.createElement('button');
+      row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px';
+      text.style.cssText = 'flex:1 1 100%;font-size:14px';
+      for (const b of [use, drop]) { b.type = 'button'; b.style.cssText = 'font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;border:1px solid var(--divider-color,#8888);background:none;color:var(--primary-text-color);cursor:pointer'; }
+      use.textContent = 'Uložit současný pohled jako výchozí'; drop.textContent = 'Zrušit výchozí pohled';
+      const save = view => { const config = { ...this._config }; if (view) config.view = view; else delete config.view; this._config = config; this._draw(); this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true })); };
+      use.addEventListener('click', () => {
+        const t = VIEWS.get(this._config.radar || this._list?.[0]?.id), round = (n, k) => Math.round(n * k) / k;
+        if (!t) { text.textContent = 'Nejdřív náhled karty natoč nebo přibliž, pak pohled ulož.'; return; }
+        save({ yaw: t.yaw, pitch: t.pitch, ...(t.zoom > 1 ? { zoom: round(t.zoom, 100), x: round(t.x || 0, 1000), y: round(t.y || 0, 1000) } : {}) });
+      });
+      drop.addEventListener('click', () => save(null));
+      row.append(text, use, drop); this._view = { row, text, drop }; this.append(row);
     }
+    this._view.row.hidden = !this._config.solid; this._view.row.style.display = this._config.solid ? 'flex' : 'none';
+    this._view.drop.hidden = !this._config.view;
+    this._view.text.textContent = this._config.view ? 'Karta se otevírá ve tvém výchozím pohledu.' : 'Výchozí pohled: natoč a přibliž náhled karty a ulož ho. Karta se pak na všech zařízeních otevře takhle.';
     this._form.hass = this._hass;
     this._form.schema = [
       { name: 'radar', selector: { select: { mode: 'dropdown', options: (this._list || []).map(r => ({ value: r.id, label: r.title })) } } },

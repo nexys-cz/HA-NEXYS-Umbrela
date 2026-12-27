@@ -1,5 +1,14 @@
 # Změny
 
+## 0.8.7
+
+- **Klimatizace a tepelné čerpadlo:** u kusu je teď vždy napsané, co právě dělá: Chladí, Topí, Odvlhčuje, Větrá, Odmrazuje, V klidu nebo Vypnuto. Pozná to i u klimatizace, která do Home Assistantu posílá jen zvolený režim.
+- **Celá obrazovka:** nové tlačítko v rohu mapy. Zpátky stejným tlačítkem nebo klávesou Esc.
+- **Vlastní výchozí pohled:** v nastavení karty natoč a přibliž náhled a ulož ho. Karta se pak na všech zařízeních otevře takhle a tlačítko Obnovit pohled se k němu vrátí.
+- Mapa kreslí nové technické kusy ze stránky radaru: tepelné čerpadlo, kotle, nádoby, rozvaděč, měřiče a další.
+
+Technické kusy potřebují v radaru program 0.11.1. Ostatní novinky fungují i se starším.
+
 ## 0.8.6
 
 - **Klimatizace na mapě:** ukáže modrý proud vzduchu, když chladí, oranžový, když topí, a k tomu nastavenou teplotu. Pozná i odvlhčování a větrání.
