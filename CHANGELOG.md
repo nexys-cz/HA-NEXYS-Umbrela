@@ -1,5 +1,14 @@
 # Změny
 
+## 0.8.6
+
+- **Klimatizace na mapě:** ukáže modrý proud vzduchu, když chladí, oranžový, když topí, a k tomu nastavenou teplotu. Pozná i odvlhčování a větrání.
+- **Garážová vrata:** propoj je s ovládáním vrat nebo s čidlem. Mapa ukáže, jak moc jsou otevřená.
+- **Robotický vysavač, ventilátor a čistička vzduchu** jsou na mapě vidět, když běží.
+- Mapa kreslí všechny nové kusy ze stránky radaru: světla, lampy, květiny, doplňky do bytu, zahradu a garáž.
+
+Klepnutí na klimatizaci a vrata jen otevře podrobnosti, nic nepřepne. Novinky potřebují v radaru program 0.10.1.
+
 ## 0.8.5
 
 - **Kus nábytku si můžeš pojmenovat, jak chceš.** Program 0.10.0 v radaru ukládá, co kus je, a integrace to z výkresu čte. Televize, topení a židle se tak poznají, i když se jmenují jinak.

@@ -34,14 +34,16 @@ Když se zóna jmenuje stejně jako nábytek, dostane její čidlo příponu, t�
 
 ## Světla, televize, topení a hodnoty místnosti
 
-1. Na stránce radaru dej **Upravit místnost → Nábytek a doplňky → Světla a doplňky** a nakresli stropní světlo, lampu, bodové světlo, LED pásek, televizi nebo radiátor. Dosah světla nastavíš tažením bodu na jeho okraji.
-2. U každého prvku rozhoduje zaškrtnutí **Propojit s Home Assistantem**, jestli se v Home Assistantu nabídne. Světla, televize a topení ho mají zaškrtnuté samy, u pračky a dalších kusů ho zaškrtni. Okna a dveře mají vlastní volby.
+1. Na stránce radaru dej **Upravit místnost → Nábytek a doplňky** a ze záložek **Světla** a **Doplňky** přidej stropní světlo, lampu, LED pásek, televizi, radiátor, klimatizaci nebo garážová vrata. Dosah světla nastavíš tažením bodu na jeho okraji.
+2. U každého prvku rozhoduje zaškrtnutí **Propojit s Home Assistantem**, jestli se v Home Assistantu nabídne. Světla, televize, topení, klimatizace, garážová vrata a robotický vysavač ho mají zaškrtnuté samy, u pračky a dalších kusů ho zaškrtni. Okna a dveře mají vlastní volby.
 3. V Home Assistantu otevři **Nastavení → Zařízení a služby → NEXYS Umbrela → ozubené kolo u radaru**:
    - **Prvky na mapě a jejich entity:** ke každému prvku vyber entitu.
    - **Co ukázat u prvků na mapě:** stav, jas, požadovaná nebo naměřená teplota, případně hodnoty dalších entit, třeba výkon pračky.
    - **Hodnoty místnosti nad mapou:** teplota, vlhkost, osvětlení, CO₂, termostat a další čidla. S termostatem se ukáže „22,4 °C → 23 °C“, tedy naměřená a požadovaná teplota.
 
 Karta kreslí světlo ve skutečné barvě a jasu, obrazovku televize podle toho, jestli hraje, a radiátor oranžově, když topí. U okna na stránce radaru zvolíš, jestli má čidlo otevření a jaké má stínění (vodorovné nebo svislé žaluzie, roleta, závěs), u dveří čidlo otevření. Otevřené okno a dveře jsou na mapě oranžově, zavřené dveře mají křídlo ve zdi. Stínění je lišta podél okna, vyplněná podle toho, jak moc je zatažené.
+
+Klimatizace ukazuje modrý proud vzduchu, když chladí, a oranžový, když topí. Garážová vrata ukazují, jak moc jsou otevřená, podle ovládání vrat nebo podle čidla. Robotický vysavač, ventilátor a čistička se zvýrazní, když běží.
 
 Klepnutí na světlo nebo televizi je zapne nebo vypne, podržení otevře podrobnosti. U ostatních prvků otevře podrobnosti už klepnutí, aby se topení, pračka nebo žaluzie nepřepnuly omylem.
 

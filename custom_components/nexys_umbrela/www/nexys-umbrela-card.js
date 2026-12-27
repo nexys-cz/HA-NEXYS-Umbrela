@@ -31,6 +31,10 @@ function inPage(theme) {
   const isTv = it => !it.lk && artOf(it) === 'tv';
   // Monitor a notebook: svítí obrazovka, ale klepnutí nepřepíná, zásuvka by vypnula běžící počítač
   const isScreen = it => !it.lk && ['monitor', 'laptop'].includes(artOf(it));
+  // Kus, který si stav kreslí sám (stránka od verze 0.10.1): klimatizace, garážová vrata, vysavač, ventilátor
+  const ownNow = it => { try { return it.t === 'F' && !it.lk && K[artOf(it)].now; } catch (_) { return null; } };
+  // Vrata s čidlem místo ovládání jsou jen otevřená, nebo zavřená
+  const nowOf = d => ({ on: d.ok && (d.mode ? d.mode !== 'idle' : d.on), mode: d.mode, pos: !d.ok ? null : d.pos === undefined ? (d.on ? 100 : 0) : d.pos });
   const isHeat = it => !it.lk && artOf(it) === 'radiator', HOT = [255, 112, 40];
   // LED u nábytku (stránka od verze 0.9.17) je světlo navíc, má číslo kusu s písmenem l
   const linked = () => view.lights === false ? [] : R().items.filter(i => i.t === 'F').flatMap(i => [...(devs[i.id] ? [i] : []), ...(i.le && devs[i.id + 'l'] && typeof ledOf === 'function' ? [ledOf(i, R())] : [])]);
@@ -141,12 +145,12 @@ function inPage(theme) {
   const tell = now => { const seen = JSON.stringify(now); if (seen !== spots) { spots = seen; send({ spots: now }); } };
   // ---- 3D pohled umí stránka radaru od verze 0.9.14. Stav prvků a volby karty dostane odsud.
   const live = () => {
-    const out = { lights: {}, tv: {}, heat: {}, open: {}, shade: {}, dark: 0, dot: view.dot };
+    const out = { lights: {}, tv: {}, heat: {}, state: {}, open: {}, shade: {}, dark: 0, dot: view.dot };
     for (const k of ['furniture', 'openings', 'grid', 'zones', 'names', 'sensor']) out[k] = view[k];
     const list = linked();
     for (const it of list) {
       const d = devs[it.id];
-      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it) || isScreen(it)) out.tv[it.id] = d.on; else if (isHeat(it)) out.heat[it.id] = d.on;
+      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it) || isScreen(it)) out.tv[it.id] = d.on; else if (isHeat(it)) out.heat[it.id] = d.on; else if (ownNow(it)) out.state[it.id] = nowOf(d);
     }
     out.dark = darkness(list);
     out.dusk = evening(list);
@@ -243,6 +247,8 @@ function inPage(theme) {
         ctx.beginPath(); ctx.roundRect(-W / 2, -H / 2, W, H, 3); ctx.fillStyle = d.on ? `rgba(${HOT},.5)` : '#0b172799'; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = d.on ? 2 : 1.4; ctx.stroke();
         for (let n = 7, L = wide ? W : H; n < L - 4; n += 7) wide ? line(n - W / 2, -H * .32, n - W / 2, H * .32, edge, 1) : line(-W * .32, n - H / 2, W * .32, n - H / 2, edge, 1);
         ctx.restore();
+      } else if (ownNow(it)) {
+        facing(it, backOf(it, o, shortBack(K[artOf(it)])) || 1, (W, H) => ownNow(it).call(K[artOf(it)], { W, H, k, ...nowOf(d) }));
       } else if (it.lk && d.on) {
         const c = `rgb(${d.rgb || WHITE})`;
         if (it.lk === 4) {
@@ -485,9 +491,20 @@ class NexysUmbrelaCard extends HTMLElement {
     if (domain === 'climate') return ['heat', 'heat_cool', 'auto'].includes(s.state) && a.current_temperature < a.temperature;
     if (domain === 'water_heater') return s.state !== 'off' && a.current_temperature < a.temperature;
     if (domain === 'cover') return s.state !== 'closed';
+    if (domain === 'vacuum') return ['cleaning', 'returning'].includes(s.state);
     if (domain === 'sensor' && ['open', 'opened', 'tilted', 'on'].includes(s.state.toLowerCase())) return true;
     if (domain === 'sensor') return a.unit_of_measurement === '%' && Number(s.state) > 0;   // otevření ventilu
     return s.state === 'on';
+  }
+  // Co klimatizace právě dělá. Bez hvac_action se to pozná z režimu a teplot.
+  _air(s) {
+    const { hvac_action: act, temperature: want, current_temperature: now } = s.attributes;
+    if (act) return { cooling: 'cool', heating: 'heat', preheating: 'heat', defrosting: 'heat', drying: 'dry', fan: 'fan' }[act] || 'idle';
+    const gap = Number.isFinite(want) && Number.isFinite(now) ? now - want : 0;   // teplota už dosažená = stojí
+    if (s.state === 'cool' && gap < -.4 || s.state === 'heat' && gap > .4) return 'idle';
+    if (['cool', 'heat', 'dry'].includes(s.state)) return s.state;
+    if (['heat_cool', 'auto'].includes(s.state) && Math.abs(gap) > .4) return gap > 0 ? 'cool' : 'heat';
+    return s.state === 'fan_only' ? 'fan' : 'idle';
   }
   // Stav propojených kusů pro mapu
   _devices() {
@@ -498,6 +515,7 @@ class NexysUmbrelaCard extends HTMLElement {
       const on = this._active(entity, s), { brightness, rgb_color: rgb } = s.attributes, show = this._scene.show?.[id];
       const level = on && brightness > 0 ? brightness / 255 : 1;
       out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on), auto: !show, ok: !['unavailable', 'unknown'].includes(s.state) };
+      if (entity.startsWith('climate.')) out[id].mode = this._air(s);
       if (entity.startsWith('cover.')) {
         const { current_position: p, current_tilt_position: t } = s.attributes;
         out[id].pos = ['unavailable', 'unknown'].includes(s.state) ? null : Number.isFinite(p) ? p : on ? 100 : 0;

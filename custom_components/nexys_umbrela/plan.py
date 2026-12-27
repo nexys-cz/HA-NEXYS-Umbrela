@@ -69,7 +69,7 @@ def seats(text: str) -> list[Seat] | None:
             if last is not None and kind == "I":
                 last["id"] = n[0]
             if last is not None and kind == "U":
-                last["chair"] = label in ("chair", "office")
+                last["chair"] = label in ("chair", "office", "gchair")
             continue
         last = None
         if kind.upper() == "G" or (kind.upper() == "F" and _has(label, SEAT_WORDS)):
@@ -111,6 +111,8 @@ HEATER = re.compile(r"radiát|topen")
 
 
 WALLS = ("nahoře", "dole", "vlevo", "vpravo")
+# Kusy s druhem uloženým přímo, které se k propojení nabízejí samy
+DRAWN = {"tv": "tv", "radiator": "heater", "ac": "ac", "gdoor": "gate", "vacuum": "vacuum"}
 SHADES = {1: "žaluzie", 2: "svislé žaluzie", 3: "roleta", 4: "závěs"}
 
 
@@ -119,7 +121,7 @@ class Device:
     """Kus ve výkresu, ke kterému jde vybrat entitu."""
 
     key: str   # číslo kusu, u žaluzií s písmenem c, u LED na nábytku s písmenem l
-    kind: str  # light, tv, heater, window (i dveře), cover, other
+    kind: str  # light, tv, heater, ac, gate, vacuum, window (i dveře), cover, other
     name: str  # v celém výkresu jen jednou
 
 
@@ -140,7 +142,7 @@ def devices(text: str) -> list[Device]:
             if last is not None and kind == "I":
                 last["id"] = n[0]
             if last is not None and kind == "U":
-                last["is"] = {"tv": "tv", "radiator": "heater"}.get(label, "other")
+                last["is"] = DRAWN.get(label, "other")
             continue
         last = None
         if kind.upper() in ("F", "G", "K", "T", "N"):
