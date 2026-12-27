@@ -37,7 +37,7 @@ ORIENTATION = "select/Radar - orientace mapy"
 BUSY = "text_sensor/Obsazena mista"
 FIRMWARE = "text_sensor/Verze firmware"
 SIDES = {"u": "nahoru", "d": "dolu", "l": "vlevo", "r": "vpravo"}
-DRAWN = ("number/Mistnost - ", "number/Zona ", "switch/Zona ", BUSY, ORIENTATION)
+DRAWN = ("number/Mistnost - ", "number/Radar - montazni vyska", "number/Zona ", "switch/Zona ", BUSY, ORIENTATION)
 NEEDED = {COUNT, ORIENTATION, *(f"number/Mistnost - {s}" for s in SIDES.values())}
 
 

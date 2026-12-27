@@ -1,5 +1,14 @@
 # Změny
 
+## 0.8.1
+
+- Místnost je ve 3D vysoká podle výšky radaru, dveře, okna a nábytek mají skutečné výšky.
+- Osoba na gauči, křesle nebo židli opravdu sedí a kouká od opěradla.
+- Dveře bez čidla se ukazují otevřené, nebo zavřené, podle volby na stránce radaru. U okna tam nastavíš výšku parapetu a okna.
+- Mapa ukazuje barvu podlahy a stěn nastavenou na stránce radaru.
+
+Novinky potřebují v radaru program 0.9.15.
+
 ## 0.8.0
 
 - **3D pohled na mapě.** V nastavení karty ho zapneš ve Vzhledu, každá karta ho má zvlášť. Tažením do stran místnost otočíš, dvojím klepnutím na podlahu pohled srovnáš. Klepnutí na světla a televizi funguje stejně jako v pohledu shora.

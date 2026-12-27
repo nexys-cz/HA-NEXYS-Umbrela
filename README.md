@@ -70,10 +70,12 @@ Osoba na gauči, křesle nebo židli se kreslí jako sedící. Na posteli nejdř
 
 Barvu a typ nábytku (židle kuchyňská nebo kancelářská, stůl jídelní, konferenční, psací nebo ostrůvek, skříň vysoká nebo nízká) nastavíš na stránce radaru po klepnutí na kus v úpravě místnosti.
 
+Výška místnosti ve 3D je výška radaru. U okna jde zadat výška parapetu a okna, u dveří bez čidla, jestli se mají ukazovat otevřené, nebo zavřené. Barva podlahy a stěn se vybírá v úpravě místnosti, když není označený žádný kus.
+
 Stránku i data předává Home Assistant, takže mapa funguje i zvenku a radar se do internetu nevystavuje.
 
 ## Co radar potřebuje
 
-- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14
+- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14, pro výšky, barvu místnosti a výchozí stav dveří 0.9.15
 - `api` bez šifrování. Se šifrováním se radar přidá jen tehdy, když se v síti ohlásí sám.
 - vlastní IP adresu. Do dalšího radaru proto nenahrávej nastavení s `use_address` prvního radaru.
