@@ -1,7 +1,7 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.8.8"
+VERSION = "0.9.0"
 REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"
 CONF_MAC = "mac"
 CONF_AREA = "area"
@@ -21,6 +21,8 @@ NAME_PREFIX = "nexys-umbrela"
 RELEASE_HOURS = 1       # jak často se ptát GitHubu na novou verzi integrace
 SCAN_HOURS = 6          # jak často hledat nové radary, které se samy neohlásily
 PLAN_SECONDS = 300      # jak často číst výkres místnosti pro jistotu, změnu radar ohlásí hned
+ROOMS_SECONDS = 60      # jak často se podívat na seznam místností
+ROOMS_VIEWED = 10       # totéž, když je otevřená mapa místnosti bez radaru
 PEOPLE_SECONDS = 0.3    # polohy osob, jen když se někdo dívá na mapu
 SILENCE_SECONDS = 45    # po takové době ticha je radar nedostupný
 LOST_SECONDS = 180      # potom ho začít hledat na jiné IP adrese

@@ -1,6 +1,7 @@
 // NEXYS Umbrela: živá mapa místnosti pro Home Assistant
 // Karta ukazuje přímo stránku radaru (/radar) a předává jí data, která integrace z radaru čte,
-// takže mapa je vždy stejná jako na webu radaru a funguje i zvenku. Sama do ní přikresluje jen to,
+// takže mapa je vždy stejná jako na webu radaru a funguje i zvenku. V nastavení karty se vybírá místnost: `radar` je
+// MAC adresa Umbrely, u místnosti bez radaru s číslem místnosti za lomítkem. Sama do ní přikresluje jen to,
 // co radar neví: jak svítí světla a jestli hraje televize.
 const ONLY_MAP = "location.search==='?mapa'";
 // Nastavení každé karty; v konfiguraci je jen to, co se od těchto hodnot liší
@@ -345,12 +346,15 @@ function inPage(theme) {
   }
   window.fetch = async (url, options) => {
     await first;
-    const path = decodeURIComponent(String(url)).replace(/^\//, ''), json = v => new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } });
+    const path = decodeURIComponent(String(url)).replace(/^\//, ''), guest = data.scene.guest, json = v => new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } });
     if (options?.method && options.method !== 'GET') return new Response('', { status: 405 });
     if (path === 'umbrela/osoby') return json({ age: data.scene.online && data.people.ok ? 0 : 1e9, off: data.people.off ? 1 : 0, p: data.people.p });
-    if (path === 'umbrela/vykres') return new Response(data.scene.plan);
+    if (path === 'umbrela/vykres') return new Response(guest ? 'v1\n' : data.scene.plan);
+    if (path.startsWith('umbrela/mistnost?')) return guest ? new Response(guest.text) : new Response('', { status: 404 });
     return path in data.scene.states ? json(state(path, data.scene.states[path])) : new Response('', { status: 404 });
   };
+  // Místnost bez radaru otevře stránka stejně jako na webu; číslo má platné vždy jen to poslední
+  const enter = () => { const g = data?.scene.guest; if (g) try { openRoom(g.id).then(() => { drawn = 0; }); } catch (_) { /* stránka před 0.11.0 další místnosti nezná */ } };
   addEventListener('message', e => {
     if (e.source !== parent || !e.data?.umbrela) return;
     if ('turn' in e.data) { try { D3.turn = e.data.turn; drawn = 0; } catch (_) { /* starší stránka bez 3D */ } return; }
@@ -365,11 +369,12 @@ function inPage(theme) {
     try { v3 = view.solid === true; } catch (_) { /* starší stránka bez 3D */ }
     drawn = 0;   // změna je vidět hned
     if (!old) return;
-    if (old.scene.plan !== now.scene.plan) readPlan();
+    if (now.scene.guest) { if (old.scene.guest?.text !== now.scene.guest.text) enter(); } else if (old.scene.plan !== now.scene.plan) readPlan();
     for (const [id, v] of Object.entries(now.scene.states)) if (old.scene.states[id] !== v) ingest(state(id, v));
   });
   addEventListener('DOMContentLoaded', () => {
     parts();
+    first.then(enter);
     const main = document.querySelector('main');
     new ResizeObserver(() => send({ height: Math.ceil(main.getBoundingClientRect().height) })).observe(main);
     let can = false;
@@ -387,6 +392,8 @@ class NexysUmbrelaCard extends HTMLElement {
     if (same && view !== JSON.stringify(this._config.view)) this._view3(this._home());
     if (same) return void this._apply();   // stejný radar: mapa běží dál, jen se změní vzhled
     this._stop();
+    // Jiná místnost: nic z té předchozí nesmí zůstat
+    this._scene = this._people = this._radar = this._places = this._turn = this._yaw = undefined;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
       ha-card{--bg:#1a1b1e;--fg:#e6e7ea;--soft:#a3a6ad;--warn:#ffb199;--edge:#9a9da5;display:block;overflow:hidden;background:var(--bg);color:var(--fg);padding:10px 12px 12px;box-sizing:border-box}
@@ -448,12 +455,14 @@ class NexysUmbrelaCard extends HTMLElement {
 
   _get(name) { return this._config[name] ?? DEFAULTS[name]; }
   _apply() {
-    this.shadowRoot.querySelector('details').hidden = !this._get('history');
+    this.shadowRoot.querySelector('details').hidden = !this._get('history') || this._guest();
     this._heading();
     this._look();
     if (this._scene && this._people) this._update();
     this._history();
   }
+  // Místnost bez radaru: jen mapa a stav zařízení, bez osob a historie
+  _guest() { return String(this._radar ?? this._config.radar ?? '').includes('/'); }
   _heading() {
     this.shadowRoot.querySelector('.title').textContent = this._get('heading') ? this._config.title ?? this._scene?.title ?? '' : '';
   }
@@ -817,8 +826,8 @@ class NexysUmbrelaCard extends HTMLElement {
       const list = await this._hass.callWS({ type: 'nexys_umbrela/list' });
       if (run !== this._run) return;
       if (!radar) radar = list[0]?.id;
-      if (!radar) return again('V Home Assistantu zatím není přidaný žádný radar Umbrela.');
-      if (!list.some(r => r.id === radar)) return again('Tento radar už v Home Assistantu není. Vyber v nastavení karty jiný.');
+      if (!radar) return again('V Home Assistantu zatím není přidaná žádná Umbrela.');
+      if (!list.some(r => r.id === radar)) return again('Tahle místnost v Home Assistantu není. Vyber v nastavení karty jinou, nebo ji na stránce radaru zaškrtni k zobrazení.');
       let boot;
       const page = async () => {
         try {
@@ -845,7 +854,7 @@ class NexysUmbrelaCard extends HTMLElement {
   _update() {
     this._heading();
     this._room();
-    this._note(!this._scene.online ? 'Radar není dostupný.' : this._people.off ? 'Nábytek na mapě nesedí s radarem. Na stránce radaru ho znovu zkalibruj.' : this._get('solid') && this._solid === false ? '3D pohled umí radar až s programem 0.9.14.' : '');
+    this._note(!this._scene.online ? (this._guest() ? 'Umbrela není dostupná, mapa je z posledního načtení.' : 'Radar není dostupný.') : this._people.off ? 'Nábytek na mapě nesedí s radarem. Na stránce radaru ho znovu zkalibruj.' : this._get('solid') && this._solid === false ? '3D pohled umí radar až s programem 0.9.14.' : '');
     this._send();
   }
   getCardSize() { return 8; }
@@ -857,7 +866,7 @@ class NexysUmbrelaCard extends HTMLElement {
 }
 // Nastavení karty
 const LABELS = {
-  radar: 'Radar', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', solid: '3D pohled', around: 'Jas okolí místnosti', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
+  radar: 'Místnost', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', solid: '3D pohled', around: 'Jas okolí místnosti', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
   heading: 'Nadpis', counts: 'Počet osob', furniture: 'Nábytek', names: 'Popisky nábytku', access: 'Kudy se sedá a opěradla', zones: 'Zóny', openings: 'Dveře a okna', grid: 'Mřížka',
   sizes: 'Rozměry místnosti', sensor: 'Značka radaru', trails: 'Stopy pohybu', history: 'Historie příchodů a odchodů',
   lights: 'Stav světel, televize a dalších prvků', dim: 'Tmavnutí mapy', dim_lux: 'Úplně světlá mapa od', climate: 'Hodnoty místnosti',
@@ -914,6 +923,7 @@ class NexysUmbrelaCardEditor extends HTMLElement {
     this._view.drop.hidden = !this._config.view;
     this._view.text.textContent = this._config.view ? 'Karta se otevírá ve tvém výchozím pohledu.' : 'Výchozí pohled: natoč a přibliž náhled karty a ulož ho. Karta se pak na všech zařízeních otevře takhle.';
     this._form.hass = this._hass;
+    const guest = String(this._config.radar || '').includes('/'), ours = n => !guest || !['counts', 'trails', 'history', 'access', 'sensor'].includes(n);
     this._form.schema = [
       { name: 'radar', selector: { select: { mode: 'dropdown', options: (this._list || []).map(r => ({ value: r.id, label: r.title })) } } },
       { name: 'title', selector: { text: {} } },
@@ -922,12 +932,12 @@ class NexysUmbrelaCardEditor extends HTMLElement {
         { name: 'theme', selector: pick(['auto', 'Podle Home Assistanta'], ['light', 'Světlé'], ['dark', 'Tmavé']) },
         { name: 'background', selector: pick(['radar', 'Jako na webu radaru'], ['ha', 'Jako ostatní karty v Home Assistantu']) },
         { name: 'around', selector: { number: { min: 0, max: 100, step: 5, mode: 'slider' } } },
-        { name: 'dot', selector: { color_rgb: {} } },
+        ...(guest ? [] : [{ name: 'dot', selector: { color_rgb: {} } }]),
         { name: 'height', selector: { number: { min: 20, max: 100, step: 5, mode: 'slider', unit_of_measurement: '%' } } },
       ] },
       { type: 'expandable', name: 'show', flatten: true, title: 'Co ukázat', schema: [
-        { type: 'grid', name: '', schema: ['heading', 'counts', 'climate', 'lights', 'trails', 'history', 'furniture', 'names', 'access', 'openings', 'grid', 'sizes', 'sensor'].map(onOff) },
-        { name: 'zones', selector: pick(['all', 'Všechny'], ['on', 'Jen zapnuté'], ['none', 'Žádné']) },
+        { type: 'grid', name: '', schema: ['heading', 'counts', 'climate', 'lights', 'trails', 'history', 'furniture', 'names', 'access', 'openings', 'grid', 'sizes', 'sensor'].filter(ours).map(onOff) },
+        ...(guest ? [] : [{ name: 'zones', selector: pick(['all', 'Všechny'], ['on', 'Jen zapnuté'], ['none', 'Žádné']) }]),
         { name: 'dim', selector: pick(['lux', 'Podle čidla osvětlení (lx)'], ['light', 'Když je zhasnuté stropní světlo'], ['off', 'Nikdy']) },
         ...((this._config.dim ?? DEFAULTS.dim) === 'lux' ? [{ name: 'dim_lux', selector: { number: { min: 5, max: 1000, step: 5, mode: 'box', unit_of_measurement: 'lx' } } }] : []),
       ] },

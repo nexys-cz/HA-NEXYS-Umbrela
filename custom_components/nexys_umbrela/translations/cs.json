@@ -40,52 +40,95 @@
   "options": {
     "step": {
       "init": {
-        "title": "Nastavení radaru",
-        "menu_options": {
-          "devices": "Prvky na mapě a jejich entity",
-          "values": "Co ukázat u prvků na mapě",
-          "room": "Hodnoty místnosti nad mapou"
-        }
-      },
-      "devices": {
-        "title": "Prvky na mapě a jejich entity",
-        "description": "Ke každému prvku z výkresu vyber entitu. Co necháš prázdné, zůstane na mapě jen nakreslené. Který prvek se tu nabízí, zaškrtneš na stránce radaru."
-      },
-      "values": {
-        "title": "Co ukázat u prvků na mapě",
-        "description": "Vyber prvek. Nabízejí se jen ty, které mají entitu.",
+        "title": "Nastavení Umbrely",
+        "description": "Program v radaru: {version}\n\nMístnosti v Home Assistantu:\n{rooms}\n\nEntity, hodnoty a oblast se nastavují u každé místnosti zvlášť. Novou místnost založíš na [stránce radaru]({page}).",
         "data": {
-          "piece": "Prvek"
-        }
-      },
-      "value": {
-        "title": "Co ukázat: {name}",
-        "description": "Když nic nevybereš, ukáže se u ztlumeného světla jas, u topení požadovaná teplota a u čidla jeho stav.",
-        "data": {
-          "what": "Z propojené entity",
-          "extra": "Hodnoty dalších entit"
+          "host": "IP adresa radaru"
         },
         "data_description": {
-          "extra": "Třeba výkon nebo zbývající čas pračky."
-        }
-      },
-      "room": {
-        "title": "Hodnoty místnosti nad mapou",
-        "description": "Ukážou se jen vyplněné.",
-        "data": {
-          "temperature": "Teplota",
-          "humidity": "Vlhkost",
-          "illuminance": "Osvětlení (lx)",
-          "carbon_dioxide": "CO₂",
-          "climate": "Termostat (požadovaná teplota)",
-          "other": "Další čidla"
+          "host": "Když se adresa změní, integrace si radar najde sama. Tady ji změníš ručně."
         }
       }
     },
-    "abort": {
-      "no_devices": "Ve výkresu zatím není nic k propojení. Na stránce radaru dej Upravit místnost, nakresli třeba světlo, nebo u prvku zaškrtni Propojit s Home Assistantem.",
-      "not_ready": "Radar teď není dostupný, zkus to za chvíli.",
-      "no_links": "Zatím nemá žádný prvek vybranou entitu."
+    "error": {
+      "not_found": "Na této adrese žádný radar Umbrela neodpovídá.",
+      "other_radar": "Na této adrese je jiná Umbrela."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "entry_type": "Místnost",
+      "initiate_flow": {
+        "user": "Načíst místnosti",
+        "reconfigure": "Nastavit místnost"
+      },
+      "step": {
+        "user": {
+          "title": "Vrátit místnost",
+          "description": "Tyhle místnosti jsou v radaru zaškrtnuté, ale v Home Assistantu byly smazané. Vyber, kterou chceš zpátky.",
+          "data": {
+            "piece": "Místnost"
+          }
+        },
+        "reconfigure": {
+          "title": "Místnost {name}",
+          "menu_options": {
+            "devices": "Prvky na mapě a jejich entity",
+            "values": "Co ukázat u prvků na mapě",
+            "room": "Hodnoty nad mapou",
+            "area": "Oblast v Home Assistantu"
+          }
+        },
+        "devices": {
+          "title": "{name}: prvky na mapě",
+          "description": "Ke každému prvku z výkresu vyber entitu. Co necháš prázdné, zůstane na mapě jen nakreslené. Který prvek se tu nabízí, zaškrtneš na stránce radaru."
+        },
+        "values": {
+          "title": "Co ukázat u prvků na mapě",
+          "description": "Vyber prvek. Nabízejí se jen ty, které mají entitu.",
+          "data": {
+            "piece": "Prvek"
+          }
+        },
+        "value": {
+          "title": "Co ukázat: {name}",
+          "description": "Když nic nevybereš, ukáže se u ztlumeného světla jas, u topení požadovaná teplota a u čidla jeho stav.",
+          "data": {
+            "what": "Z propojené entity",
+            "extra": "Hodnoty dalších entit"
+          },
+          "data_description": {
+            "extra": "Třeba výkon nebo zbývající čas pračky."
+          }
+        },
+        "room": {
+          "title": "{name}: hodnoty nad mapou",
+          "description": "Ukážou se jen vyplněné.",
+          "data": {
+            "temperature": "Teplota",
+            "humidity": "Vlhkost",
+            "illuminance": "Osvětlení (lx)",
+            "carbon_dioxide": "CO₂",
+            "climate": "Termostat (požadovaná teplota)",
+            "other": "Další čidla"
+          }
+        },
+        "area": {
+          "title": "{name}: oblast",
+          "description": "Do které oblasti v Home Assistantu místnost patří.",
+          "data": {
+            "area": "Oblast"
+          }
+        }
+      },
+      "abort": {
+        "no_devices": "Ve výkresu zatím není nic k propojení. Na stránce radaru dej Upravit místnost, nakresli třeba světlo, nebo u prvku zaškrtni Propojit s Home Assistantem.",
+        "not_ready": "Radar teď není dostupný, zkus to za chvíli.",
+        "no_links": "Zatím nemá žádný prvek vybranou entitu.",
+        "saved": "Uloženo.",
+        "added": "Přidáno: {rooms}",
+        "nothing_new": "Žádná nová místnost tu není. Na [stránce radaru]({page}) ji založ, nakresli a zaškrtni Zobrazit v Home Assistantu. Do minuty se tu objeví sama."
+      }
     }
   },
   "entity": {

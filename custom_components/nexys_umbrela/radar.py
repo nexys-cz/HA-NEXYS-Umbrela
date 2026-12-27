@@ -17,16 +17,17 @@ from typing import Any
 
 import aiohttp
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, SILENCE_SECONDS, VERSION
+from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, ROOMS_SECONDS, ROOMS_VIEWED, SILENCE_SECONDS, VERSION
 from .discovery import async_relocate, async_whois
 from .plan import complete, devices, match, revision, seats, title, zone_names
+from .rooms import MAIN, Room, Rooms, hub_id, listed, subentry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +73,12 @@ class Radar:
         self._boot = 0
         self._ready = asyncio.Event()
         self._listeners: set[Callable[[], None]] = set()
-        self._viewers: set[Callable[[], None]] = set()
+        self._viewers: set[Callable[[], None]] = set()  # mapa s osobami
+        self._guests: set[Callable[[], None]] = set()   # mapa místnosti bez radaru
+        self.rooms: dict[str, Room] = {MAIN: Room(MAIN)}
+        self.rooms_read = False  # radar seznam místností opravdu poslal
+        self.rooms_known = Rooms(hass, entry, self)
+        self._rooms_due = asyncio.Event()
         self._look = asyncio.Event()
         self._http = async_get_clientsession(hass)
         self._lost_since = time.monotonic()
@@ -94,7 +100,9 @@ class Radar:
         self.places = await self._store.async_load() or {}
         if not await self._read_plan():
             return False
-        for name, job in (("stavy", self._events()), ("vykres", self._plans()), ("osoby", self._dots())):
+        await self.rooms_known.async_load()
+        await self.async_read_rooms(sync=False)
+        for name, job in (("stavy", self._events()), ("vykres", self._plans()), ("osoby", self._dots()), ("mistnosti", self._follow_rooms())):
             self._tasks.append(self.entry.async_create_background_task(self.hass, job, f"nexys_umbrela {name} {self.host}"))
         try:
             async with asyncio.timeout(15):
@@ -123,8 +131,12 @@ class Radar:
         return lambda: self._listeners.discard(update)
 
     @callback
-    def watch(self, update: Callable[[], None]) -> Callable[[], None]:
-        """Mapa: zavolat i při pohybu osob."""
+    def watch(self, update: Callable[[], None], key: str = MAIN) -> Callable[[], None]:
+        """Mapa: zavolat i při pohybu osob. V místnosti bez radaru osoby nejsou, tak se nečtou."""
+        if key != MAIN:
+            self._guests.add(update)
+            self._rooms_due.set()
+            return lambda: self._guests.discard(update)
         self._viewers.add(update)
         self._look.set()
 
@@ -138,7 +150,7 @@ class Radar:
 
     @callback
     def _changed(self) -> None:
-        for update in [*self._listeners, *self._viewers]:
+        for update in [*self._listeners, *self._viewers, *self._guests]:
             update()
 
     @callback
@@ -149,6 +161,7 @@ class Radar:
         if online:
             self._boot += 1  # po restartu může mít radar novou stránku
             self._page = ""
+            self._rooms_due.set()
         else:
             self._lost_since = time.monotonic()
             self.people, self.people_ok = [], False
@@ -180,6 +193,43 @@ class Radar:
                 await self._store.async_save(places)
             self._changed()
         return True
+
+    async def async_read_rooms(self, sync: bool = True) -> list[str]:
+        """Načte místnosti; výkres jen u těch, které se změnily. Vrátí názvy nově přidaných."""
+        try:
+            now = listed(await (await self._get("/umbrela/mistnosti")).json(content_type=None))
+            for key, room in now.items():
+                old = self.rooms.get(key)
+                if key == MAIN:
+                    continue
+                if old is not None and old.text and old.rev == room.rev:
+                    room.text = old.text
+                    continue
+                text = (await (await self._get(f"/umbrela/mistnost?id={room.id}")).read()).decode("utf-8", "replace")
+                if not room.holds(text):
+                    raise ValueError("místnost se mezitím změnila")
+                room.text = text
+        except aiohttp.ClientResponseError as err:
+            if err.status != 404 or "/umbrela/mistnosti" not in str(err.request_info.url):
+                _LOGGER.debug("%s: místnosti nejdou přečíst: %s", self.host, err)
+            return []  # 404: firmware před 0.11.0 zná jen místnost s radarem
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as err:
+            _LOGGER.debug("%s: místnosti nejdou přečíst: %s", self.host, err)
+            return []
+        changed, self.rooms, self.rooms_read = now != self.rooms, now, True
+        added = self.rooms_known.sync() if sync else []
+        if changed:
+            self._changed()
+        return added
+
+    async def _follow_rooms(self) -> None:
+        while True:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(ROOMS_VIEWED if self._guests else ROOMS_SECONDS):
+                    await self._rooms_due.wait()
+            self._rooms_due.clear()
+            if self.online and self.entry.state is ConfigEntryState.LOADED:
+                await self.async_read_rooms()
 
     async def async_page(self) -> str:
         """Stránka radaru, kterou karta ukazuje."""
@@ -292,9 +342,9 @@ class Radar:
         """Po nahrání nového firmwaru přepíše verzi i bez restartu Home Assistantu."""
         self.version = version
         registry = dr.async_get(self.hass)
-        for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
-            if device.sw_version != self.firmware:
-                registry.async_update_device(device.id, sw_version=self.firmware)
+        device = registry.async_get_device_by_identifier((DOMAIN, hub_id(self.mac)), self.entry.entry_id)
+        if device is not None and device.sw_version != self.firmware:
+            registry.async_update_device(device.id, sw_version=self.firmware)
 
     @callback
     def _take_busy(self, text: str) -> None:
@@ -338,21 +388,37 @@ class Radar:
         """Změnilo se propojení v nastavení, ukázat hned."""
         self._changed()
 
-    def scene(self) -> dict[str, Any]:
-        """Vše, co stránka radaru potřebuje k nakreslení místnosti."""
-        chosen, show = self.entry.options.get(CONF_LINKS, {}), self.entry.options.get(CONF_SHOW, {})
-        links = {d.key: chosen[d.key] for d in devices(self.plan) if d.key in chosen} if chosen else {}
-        return {
-            "title": self.entry.title,
+    def plan_of(self, key: str) -> str:
+        """Výkres místnosti."""
+        if key == MAIN:
+            return self.plan
+        room = self.rooms.get(key)
+        return room.plan if room else ""
+
+    def scene(self, key: str = MAIN) -> dict[str, Any] | None:
+        """Vše, co stránka radaru potřebuje k nakreslení místnosti. None = místnost v Home Assistantu není."""
+        room, sub = self.rooms.get(key), subentry(self.entry, key)
+        if room is None or sub is None:
+            return None
+        plan = self.plan_of(key)
+        chosen, show = sub.data.get(CONF_LINKS, {}), sub.data.get(CONF_SHOW, {})
+        links = {d.key: chosen[d.key] for d in devices(plan) if d.key in chosen} if chosen else {}
+        scene = {
+            "title": sub.title,
             "online": self.online,
             "boot": self._boot,
-            "plan": self.plan,
-            "states": {k: v for k, v in self.states.items() if k.startswith(DRAWN)},
+            "plan": plan,
+            "states": {k: v for k, v in self.states.items() if k.startswith(DRAWN)} if key == MAIN else {},
             "links": links,
             "show": {k: v for k, v in show.items() if k in links},
-            "room": self.entry.options.get(CONF_ROOM, {}),
+            "room": sub.data.get(CONF_ROOM, {}),
         }
+        if key != MAIN:
+            scene["guest"] = {"id": room.id, "text": room.text}
+        return scene
 
-    def dots(self) -> dict[str, Any]:
+    def dots(self, key: str = MAIN) -> dict[str, Any]:
         """Osoby na mapě."""
+        if key != MAIN:
+            return {"ok": True, "off": False, "p": []}
         return {"ok": self.people_ok, "off": self.map_wrong, "p": self.people}

@@ -10,14 +10,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import DOMAIN, REPOSITORY, VERSION
 from .entity import ReleaseEntity, UmbrelaEntity
 from .radar import COUNT, SURE, Radar
+from .rooms import MAIN, subentry
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
     """Přidá počty osob."""
     radar, release = entry.runtime_data, hass.data[DOMAIN]["release"]
+    add([PeopleSensor(radar, "people", COUNT), PeopleSensor(radar, "people_seen", SURE)], config_subentry_id=subentry(entry, MAIN).subentry_id)
     add([
-        PeopleSensor(radar, "people", COUNT),
-        PeopleSensor(radar, "people_seen", SURE),
         VersionSensor(radar, release, "integration_version"),
         SourceSensor(radar, release, "integration_source"),
     ])

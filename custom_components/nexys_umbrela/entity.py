@@ -9,10 +9,11 @@ from homeassistant.helpers.entity import Entity
 from .const import DOMAIN
 from .radar import Radar
 from .release import Release
+from .rooms import hub_id
 
 
 class UmbrelaEntity(Entity):
-    """Entita jednoho radaru."""
+    """Entita místnosti s radarem."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -20,14 +21,8 @@ class UmbrelaEntity(Entity):
     def __init__(self, radar: Radar, key: str) -> None:
         self.radar = radar
         self._attr_unique_id = f"{radar.mac}_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, radar.mac)},
-            name=radar.entry.title,
-            manufacturer="NEXYS",
-            model="Umbrela",
-            sw_version=radar.firmware,
-            configuration_url=f"http://{radar.host}/radar",
-        )
+        # Zařízení zakládá rooms.py, entita se k němu jen přihlásí
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, radar.mac)})
 
     @property
     def available(self) -> bool:
@@ -40,12 +35,13 @@ class UmbrelaEntity(Entity):
 
 
 class ReleaseEntity(UmbrelaEntity):
-    """Údaj o integraci. Na spojení s radarem nezávisí."""
+    """Údaj o integraci, patří Umbrele jako celku. Na spojení s radarem nezávisí."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, radar: Radar, release: Release, key: str) -> None:
         super().__init__(radar, key)
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, hub_id(radar.mac))})
         self.release = release
         self._attr_translation_key = key
 

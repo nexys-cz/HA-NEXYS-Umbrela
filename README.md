@@ -1,16 +1,18 @@
 # NEXYS Umbrela pro Home Assistant
 
-Stropní radary NEXYS Umbrela v Home Assistantu: počet osob, obsazená místa k sezení, zóny a živá mapa místnosti. Radarů může být v domě kolik chceš.
+Stropní radary NEXYS Umbrela v Home Assistantu: počet osob, obsazená místa k sezení, zóny a živá mapa místnosti. Umbrel může být v domě kolik chceš a každá může mít až 10 místností.
 
 ## Instalace
 
 **Home Assistant 2026.11 a novější (doporučeno):** Nastavení → **Marketplace** → vpravo nahoře **Přidat z odkazu** (Add from link) → vlož `https://github.com/nexys-cz/HA-NEXYS-Umbrela`. Marketplace si k tomu poprvé řekne o propojení s účtem GitHub, bez něj vlastní repozitáře nečte. Pak integraci v seznamu otevři, dej **Instalovat** a restartuj Home Assistant.
 
-**Starší Home Assistant s HACS:** HACS → tři tečky vpravo nahoře → Vlastní repozitáře → vlož stejnou adresu, druh Integrace → Přidat. Pak ji vyhledej, dej Stáhnout a restartuj Home Assistant.
+Potřebuje Home Assistant 2026.10 nebo novější.
+
+**Home Assistant 2026.10 s HACS:** HACS → tři tečky vpravo nahoře → Vlastní repozitáře → vlož stejnou adresu, druh Integrace → Přidat. Pak ji vyhledej, dej Stáhnout a restartuj Home Assistant.
 
 O nové verzi dá Home Assistant vědět v **Nastavení → Aktualizace**. Po aktualizaci ho restartuj.
 
-U každého radaru jsou v části **Diagnostika** údaje: verze integrace, její zdroj (Marketplace, HACS, nebo ruční instalace) a jestli je k dispozici aktualizace. Integrace se na poslední vydání ptá GitHubu po startu a pak každou hodinu, hned to udělá tlačítko **Zkontrolovat aktualizaci**. Novou verzi pak rovnou ukáže i Nastavení → Aktualizace, pokud je integrace nainstalovaná přes Marketplace nebo HACS.
+U každé Umbrely jsou v části **Diagnostika** údaje: verze integrace, její zdroj (Marketplace, HACS, nebo ruční instalace) a jestli je k dispozici aktualizace. Integrace se na poslední vydání ptá GitHubu po startu a pak každou hodinu, hned to udělá tlačítko **Zkontrolovat aktualizaci**. Novou verzi pak rovnou ukáže i Nastavení → Aktualizace, pokud je integrace nainstalovaná přes Marketplace nebo HACS.
 
 **Ručně:** složku `custom_components/nexys_umbrela` zkopíruj do `/config/custom_components/` v Home Assistantu a restartuj ho.
 
@@ -24,6 +26,19 @@ Radar se pozná podle typu zařízení `nexys.umbrela` (záloha: název začín�
 
 Hledá se v síti, ve které je Home Assistant, nejvýš 256 adres na každé síťové kartě. Radar v jiné síti přidáš IP adresou.
 
+## Umbrela a její místnosti
+
+V **Nastavení → Zařízení a služby → NEXYS Umbrela** je každá Umbrela jedna položka a pod ní jsou její místnosti:
+
+- **Umbrela:** společné nastavení (ozubené kolo). IP adresa radaru, verze programu a přehled místností.
+- **Místnosti:** každá má vlastní zařízení a vlastní nastavení. Prvky a entity z jedné se nepletou do druhé.
+
+Místnost, kde radar visí, je tam vždycky a patří k ní osoby, místa k sezení a zóny. Další místnosti ukazují mapu, nábytek a stav zařízení, osoby v nich vidět nejsou.
+
+**Přidání místnosti:** na stránce radaru ji založ, nakresli a zaškrtni **Zobrazit v Home Assistantu**. Do minuty se objeví sama, hned ji načte tlačítko **Načíst místnosti**. Když se jmenuje stejně jako některá oblast, rovnou se do ní zařadí.
+
+Přejmenování na stránce radaru se do Home Assistantu přenese. Když zaškrtnutí zrušíš, místnost zmizí a po novém zaškrtnutí se vrátí i s nastavením. Když ji smažeš v Home Assistantu, sama se nevrátí, zpátky ji přidá tlačítko **Načíst místnosti**.
+
 ## Čidla sezení a zón
 
 Vznikají podle výkresu na stránce radaru. Co je tam označené „Dá se tam být“ (gauč, křeslo, postel, židle…), dostane vlastní čidlo obsazenosti s názvem podle popisku. Stejné názvy se číslují: Gauč, Gauč 2, Gauč 3. Kusy se stejným popiskem, které se dotýkají, jsou jeden celek.
@@ -36,10 +51,11 @@ Když se zóna jmenuje stejně jako nábytek, dostane její čidlo příponu, t�
 
 1. Na stránce radaru dej **Upravit místnost → Nábytek a doplňky** a ze záložek **Světla** a **Doplňky** přidej stropní světlo, lampu, LED pásek, televizi, radiátor, klimatizaci nebo garážová vrata. Dosah světla nastavíš tažením bodu na jeho okraji.
 2. U každého prvku rozhoduje zaškrtnutí **Propojit s Home Assistantem**, jestli se v Home Assistantu nabídne. Světla, televize, topení, klimatizace, garážová vrata a robotický vysavač ho mají zaškrtnuté samy, u pračky a dalších kusů ho zaškrtni. Okna a dveře mají vlastní volby.
-3. V Home Assistantu otevři **Nastavení → Zařízení a služby → NEXYS Umbrela → ozubené kolo u radaru**:
+3. V Home Assistantu otevři **Nastavení → Zařízení a služby → NEXYS Umbrela** a u místnosti dej **Nastavit místnost**:
    - **Prvky na mapě a jejich entity:** ke každému prvku vyber entitu.
    - **Co ukázat u prvků na mapě:** stav, jas, požadovaná nebo naměřená teplota, případně hodnoty dalších entit, třeba výkon pračky.
-   - **Hodnoty místnosti nad mapou:** teplota, vlhkost, osvětlení, CO₂, termostat a další čidla. S termostatem se ukáže „22,4 °C → 23 °C“, tedy naměřená a požadovaná teplota.
+   - **Hodnoty nad mapou:** teplota, vlhkost, osvětlení, CO₂, termostat a další čidla. S termostatem se ukáže „22,4 °C → 23 °C“, tedy naměřená a požadovaná teplota.
+   - **Oblast v Home Assistantu:** kam místnost patří.
 
 Karta kreslí světlo ve skutečné barvě a jasu, obrazovku televize podle toho, jestli hraje, a radiátor oranžově, když topí. U okna na stránce radaru zvolíš, jestli má čidlo otevření a jaké má stínění (vodorovné nebo svislé žaluzie, roleta, závěs), u dveří čidlo otevření. Otevřené okno a dveře jsou na mapě oranžově, zavřené dveře mají křídlo ve zdi. Stínění je lišta podél okna, vyplněná podle toho, jak moc je zatažené.
 
@@ -51,13 +67,13 @@ Propojení vydrží i přesunutí a přejmenování prvku ve výkresu. Radar o s
 
 ## Mapa na dashboard
 
-Upravit dashboard → Přidat kartu → **NEXYS Umbrela** → vyber radar. Po instalaci může být potřeba obnovit stránku (Ctrl+F5).
+Upravit dashboard → Přidat kartu → **NEXYS Umbrela** → vyber místnost. Po instalaci může být potřeba obnovit stránku (Ctrl+F5).
 
 Karta ukazuje přímo mapu ze stránky radaru, takže je vždy stejná jako na jeho webu, včetně obcházení nábytku. Změna výkresu se v ní objeví do půl minuty.
 
 Plné kolečko je osoba, kterou radar vidí. Prázdné je odhad: radar ji ztratil z dohledu, ale neodešla dveřmi.
 
-Každá karta má vlastní nastavení, stejný radar tedy může být na dashboardu víckrát a pokaždé vypadat jinak. Upravit dashboard → Upravit u karty:
+Každá karta má vlastní nastavení, stejná místnost tedy může být na dashboardu víckrát a pokaždé vypadat jinak. Upravit dashboard → Upravit u karty:
 
 - **Vzhled:** 3D pohled; barvy podle Home Assistanta, světlé, nebo tmavé; pozadí jako na webu radaru, nebo jako ostatní karty; barva osob a stop; největší výška mapy
 - **Co ukázat:** nadpis, počet osob, stopy pohybu (posledních 30 sekund), historie příchodů a odchodů (posledních 60 událostí, po restartu radaru začíná znovu), nábytek a jeho popisky, kudy se sedá, stav světel, televize a dalších prvků, tmavnutí mapy (podle stropního světla, podle čidla osvětlení, nebo nikdy), hodnoty místnosti, dveře a okna, mřížka, rozměry, značka radaru, zóny
@@ -80,6 +96,6 @@ Stránku i data předává Home Assistant, takže mapa funguje i zvenku a radar 
 
 ## Co radar potřebuje
 
-- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14, pro výšky, barvu místnosti a výchozí stav dveří 0.9.15, pro přiblížení 3D mapy, schody, vzor podlahy a barvu každé stěny 0.9.16, pro LED podsvícení nábytku, Kallax, poličky a druhou barvu nábytku 0.9.17, pro jas okolí, barvu dveří a počet dveří u skříně 0.9.18
+- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14, pro výšky, barvu místnosti a výchozí stav dveří 0.9.15, pro přiblížení 3D mapy, schody, vzor podlahy a barvu každé stěny 0.9.16, pro LED podsvícení nábytku, Kallax, poličky a druhou barvu nábytku 0.9.17, pro jas okolí, barvu dveří a počet dveří u skříně 0.9.18. Další místnosti potřebují 0.11.0
 - `api` bez šifrování. Se šifrováním se radar přidá jen tehdy, když se v síti ohlásí sám.
 - vlastní IP adresu. Do dalšího radaru proto nenahrávej nastavení s `use_address` prvního radaru.

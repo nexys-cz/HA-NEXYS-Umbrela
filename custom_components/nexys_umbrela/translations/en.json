@@ -40,52 +40,95 @@
   "options": {
     "step": {
       "init": {
-        "title": "Radar settings",
-        "menu_options": {
-          "devices": "Items on the map and their entities",
-          "values": "What to show next to items",
-          "room": "Room values above the map"
-        }
-      },
-      "devices": {
-        "title": "Items on the map and their entities",
-        "description": "Pick an entity for each item in the floor plan. Items left empty are only drawn. Tick which items are offered here on the radar's own page."
-      },
-      "values": {
-        "title": "What to show next to items",
-        "description": "Choose an item. Only items with an entity are listed.",
+        "title": "Umbrela settings",
+        "description": "Radar firmware: {version}\n\nRooms in Home Assistant:\n{rooms}\n\nEntities, values and area are set for each room separately. Create a new room on the [radar page]({page}).",
         "data": {
-          "piece": "Item"
-        }
-      },
-      "value": {
-        "title": "What to show: {name}",
-        "description": "If you pick nothing, a dimmed light shows its brightness, a heater its target temperature and a sensor its state.",
-        "data": {
-          "what": "From the linked entity",
-          "extra": "Values of other entities"
+          "host": "Radar IP address"
         },
         "data_description": {
-          "extra": "For example the power or remaining time of a washing machine."
-        }
-      },
-      "room": {
-        "title": "Room values above the map",
-        "description": "Only the ones you fill in are shown.",
-        "data": {
-          "temperature": "Temperature",
-          "humidity": "Humidity",
-          "illuminance": "Illuminance (lx)",
-          "carbon_dioxide": "CO₂",
-          "climate": "Thermostat (target temperature)",
-          "other": "Other sensors"
+          "host": "If the address changes, the integration finds the radar by itself. You can change it here by hand."
         }
       }
     },
-    "abort": {
-      "no_devices": "There is nothing to link in the floor plan yet. Draw a light on the radar's own page, or tick the Home Assistant box of an item there.",
-      "not_ready": "The radar is not available right now, try again in a moment.",
-      "no_links": "No item has an entity yet."
+    "error": {
+      "not_found": "No Umbrela radar responds at this address.",
+      "other_radar": "There is a different Umbrela at this address."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "entry_type": "Room",
+      "initiate_flow": {
+        "user": "Load rooms",
+        "reconfigure": "Set up room"
+      },
+      "step": {
+        "user": {
+          "title": "Bring a room back",
+          "description": "These rooms are ticked in the radar but were deleted in Home Assistant. Pick the one you want back.",
+          "data": {
+            "piece": "Room"
+          }
+        },
+        "reconfigure": {
+          "title": "Room {name}",
+          "menu_options": {
+            "devices": "Items on the map and their entities",
+            "values": "What to show on the map items",
+            "room": "Values above the map",
+            "area": "Area in Home Assistant"
+          }
+        },
+        "devices": {
+          "title": "{name}: items on the map",
+          "description": "Pick an entity for each item in the floor plan. Items left empty are only drawn. Tick which items are offered here on the radar's own page."
+        },
+        "values": {
+          "title": "What to show next to items",
+          "description": "Choose an item. Only items with an entity are listed.",
+          "data": {
+            "piece": "Item"
+          }
+        },
+        "value": {
+          "title": "What to show: {name}",
+          "description": "If you pick nothing, a dimmed light shows its brightness, a heater its target temperature and a sensor its state.",
+          "data": {
+            "what": "From the linked entity",
+            "extra": "Values of other entities"
+          },
+          "data_description": {
+            "extra": "For example the power or remaining time of a washing machine."
+          }
+        },
+        "room": {
+          "title": "{name}: values above the map",
+          "description": "Only the ones you fill in are shown.",
+          "data": {
+            "temperature": "Temperature",
+            "humidity": "Humidity",
+            "illuminance": "Illuminance (lx)",
+            "carbon_dioxide": "CO₂",
+            "climate": "Thermostat (target temperature)",
+            "other": "Other sensors"
+          }
+        },
+        "area": {
+          "title": "{name}: area",
+          "description": "The Home Assistant area this room belongs to.",
+          "data": {
+            "area": "Area"
+          }
+        }
+      },
+      "abort": {
+        "no_devices": "There is nothing to link in the floor plan yet. Draw a light on the radar's own page, or tick the Home Assistant box of an item there.",
+        "not_ready": "The radar is not available right now, try again in a moment.",
+        "no_links": "No item has an entity yet.",
+        "saved": "Saved.",
+        "added": "Added: {rooms}",
+        "nothing_new": "There is no new room. On the [radar page]({page}) create it, draw it and tick Show in Home Assistant. It appears here within a minute."
+      }
     }
   },
   "entity": {

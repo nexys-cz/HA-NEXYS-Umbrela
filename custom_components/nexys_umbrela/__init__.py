@@ -12,15 +12,16 @@ from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY, ConfigEnt
 from homeassistant.const import CONF_HOST, CONF_NAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv, device_registry as dr, discovery_flow
+from homeassistant.helpers import config_validation as cv, discovery_flow
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_AREA, CONF_MAC, DOMAIN, RELEASE_HOURS, SCAN_HOURS, VERSION
+from .const import CONF_MAC, DOMAIN, RELEASE_HOURS, SCAN_HOURS, VERSION
 from .discovery import async_relocate, async_scan
 from .radar import Radar, places_store
 from .release import Release
+from .rooms import rooms_store
 from .websocket import async_register
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
@@ -70,20 +71,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: UmbrelaConfigEntry) -> b
         raise ConfigEntryNotReady(f"Radar na adrese {entry.data[CONF_HOST]} neodpovídá")
     entry.runtime_data = radar
 
-    # Místnost zvolená při přidání, jen poprvé; potom platí to, co je v Home Assistantu
-    devices = dr.async_get(hass)
-    if not dr.async_entries_for_config_entry(devices, entry.entry_id):
-        device = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, radar.mac)}, name=entry.title)
-        if area := entry.data.get(CONF_AREA):
-            devices.async_update_device(device.id, area_id=area)
+    # Místnosti a zařízení musí být dřív než entity
+    radar.rooms_known.sync()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options))
     return True
 
 
 async def _async_options(hass: HomeAssistant, entry: UmbrelaConfigEntry) -> None:
-    """Nové propojení nebo název: karta se překreslí, radar zůstane připojený."""
+    """Nové nastavení, název nebo smazaná místnost: karta se překreslí, radar zůstane připojený."""
     if entry.state is ConfigEntryState.LOADED:
+        entry.runtime_data.rooms_known.sync()
         entry.runtime_data.refresh()
 
 
@@ -95,3 +93,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: UmbrelaConfigEntry) -> 
 async def async_remove_entry(hass: HomeAssistant, entry: UmbrelaConfigEntry) -> None:
     """Smaže, co si integrace o radaru pamatovala."""
     await places_store(hass, entry.entry_id).async_remove()
+    await rooms_store(hass, entry.entry_id).async_remove()

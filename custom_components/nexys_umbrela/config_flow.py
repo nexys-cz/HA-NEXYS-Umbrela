@@ -7,16 +7,17 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY, ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY, ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow, OptionsFlow, SubentryFlowResult
 from homeassistant.const import CONF_HOST, CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers import discovery_flow, selector
+from homeassistant.helpers import device_registry as dr, discovery_flow, selector
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import CONF_AREA, CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, ROOM_CLIMATE, ROOM_OTHER, ROOM_VALUES
 from .discovery import Found, async_scan, async_whois, is_umbrela
-from .plan import devices
+from .plan import Device, devices
+from .rooms import MAIN, ROOM, card_id
 
 MANUAL = "manual"
 
@@ -29,8 +30,14 @@ class UmbrelaConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Nastavení přidaného radaru."""
+        """Společné nastavení přidané Umbrely."""
         return UmbrelaOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
+        """Místnosti pod Umbrelou."""
+        return {ROOM: RoomFlow}
 
     def __init__(self) -> None:
         self._found: Found | None = None
@@ -154,60 +161,120 @@ SHOWN = {
 
 
 class UmbrelaOptionsFlow(OptionsFlow):
-    """Propojení mapy s Home Assistantem."""
+    """Společné nastavení Umbrely. Co patří místnosti, nastavuje se u ní."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Adresa radaru a přehled místností."""
+        entry, errors = self.config_entry, {}
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip().removeprefix("http://").split("/")[0]
+            if host != entry.data[CONF_HOST]:
+                found = await async_whois(host)
+                if found is None:
+                    errors["base"] = "not_found"
+                elif found.mac != entry.data[CONF_MAC]:
+                    errors["base"] = "other_radar"
+                else:
+                    self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            if not errors:
+                return self.async_create_entry(data=dict(entry.options))
+        radar = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
+        rooms = [s for s in entry.subentries.values() if s.subentry_type == ROOM]
+        rooms.sort(key=lambda s: (s.unique_id != MAIN, s.title.casefold()))
+        schema = vol.Schema({vol.Required(CONF_HOST): str})
+        return self.async_show_form(
+            step_id="init", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {CONF_HOST: entry.data[CONF_HOST]}),
+            description_placeholders={
+                "rooms": "\n".join(f"- {'📡 ' if s.unique_id == MAIN else ''}{s.title}" for s in rooms) or "–",
+                "version": radar.firmware if radar else "–",
+                "page": f"http://{entry.data[CONF_HOST]}/radar",
+            },
+        )
+
+
+class RoomFlow(ConfigSubentryFlow):
+    """Nastavení jedné místnosti."""
 
     _piece = ""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Rozcestník."""
-        return self.async_show_menu(step_id="init", menu_options=["devices", "values", "room"])
-
-    async def async_step_devices(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Která entita patří ke kusu ve výkresu."""
-        entry = self.config_entry
+    # ---- přidání --------------------------------------------------------
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Místnosti se zakládají na stránce radaru, tady se jen hned načtou."""
+        entry = self._get_entry()
         if entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="not_ready")
-        drawn = devices(entry.runtime_data.plan)
+        radar = entry.runtime_data
+        if user_input is None and (added := await radar.async_read_rooms()):
+            return self.async_abort(reason="added", description_placeholders={"rooms": ", ".join(added)})
+        free = {r.key: r.name for r in radar.rooms_known.removed()}
+        if user_input is not None and (key := user_input["piece"]) in free:
+            return self.async_create_entry(title=free[key], data={}, unique_id=key)
+        if not free:
+            return self.async_abort(reason="nothing_new", description_placeholders={"page": f"http://{radar.host}/radar"})
+        return self.async_show_form(step_id="user", data_schema=_choice(free))
+
+    # ---- nastavení ------------------------------------------------------
+    def _drawn(self) -> list[Device] | None:
+        """Kusy z výkresu místnosti, None = radar není dostupný."""
+        entry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return None
+        return devices(entry.runtime_data.plan_of(self._get_reconfigure_subentry().unique_id))
+
+    def _saved(self, **change: Any) -> SubentryFlowResult:
+        sub = self._get_reconfigure_subentry()
+        return self.async_update_and_abort(self._get_entry(), sub, data={**sub.data, **change}, reason="saved")
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Rozcestník."""
+        return self.async_show_menu(
+            step_id="reconfigure", menu_options=["devices", "values", "room", "area"],
+            description_placeholders={"name": self._get_reconfigure_subentry().title},
+        )
+
+    async def async_step_devices(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Která entita patří ke kusu ve výkresu."""
+        sub, drawn = self._get_reconfigure_subentry(), self._drawn()
         if not drawn:
-            return self.async_abort(reason="no_devices")
-        links = entry.options.get(CONF_LINKS, {})
+            return self.async_abort(reason="not_ready" if drawn is None else "no_devices")
+        links = sub.data.get(CONF_LINKS, {})
         if user_input is not None:
             chosen = {d.key: user_input[d.name] for d in drawn if user_input.get(d.name)}
-            show = {k: v for k, v in entry.options.get(CONF_SHOW, {}).items() if k in chosen}
-            return self.async_create_entry(data={**entry.options, CONF_LINKS: chosen, CONF_SHOW: show})
+            show = {k: v for k, v in sub.data.get(CONF_SHOW, {}).items() if k in chosen}
+            return self._saved(**{CONF_LINKS: chosen, CONF_SHOW: show})
         fields = {
             vol.Optional(d.name, description={"suggested_value": links.get(d.key)}): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain=DOMAINS[d.kind]) if d.kind in DOMAINS else selector.EntitySelectorConfig()
             )
             for d in drawn
         }
-        return self.async_show_form(step_id="devices", data_schema=vol.Schema(fields))
+        return self.async_show_form(step_id="devices", data_schema=vol.Schema(fields), description_placeholders={"name": sub.title})
 
-    async def async_step_values(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_values(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """U kterého kusu nastavit, co ukázat."""
-        entry = self.config_entry
-        if entry.state is not ConfigEntryState.LOADED:
+        drawn = self._drawn()
+        if drawn is None:
             return self.async_abort(reason="not_ready")
-        links = entry.options.get(CONF_LINKS, {})
-        names = {d.key: d.name for d in devices(entry.runtime_data.plan) if d.key in links}
+        links = self._get_reconfigure_subentry().data.get(CONF_LINKS, {})
+        names = {d.key: d.name for d in drawn if d.key in links}
         if not names:
             return self.async_abort(reason="no_links")
         if user_input is not None:
             self._piece = user_input["piece"]
             return await self.async_step_value()
-        options = [selector.SelectOptionDict(value=k, label=v) for k, v in names.items()]
-        schema = vol.Schema({vol.Required("piece"): selector.SelectSelector(selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.LIST))})
-        return self.async_show_form(step_id="values", data_schema=schema, last_step=False)
+        return self.async_show_form(step_id="values", data_schema=_choice(names), last_step=False)
 
-    async def async_step_value(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_value(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Co ukázat u jednoho kusu. Nic nevybráno = podle druhu entity."""
-        entry, piece = self.config_entry, self._piece
-        show = entry.options.get(CONF_SHOW, {})
+        sub, piece = self._get_reconfigure_subentry(), self._piece
+        show = sub.data.get(CONF_SHOW, {})
         if user_input is not None:
             chosen = {k: v for k, v in user_input.items() if v}
             show = {k: v for k, v in show.items() if k != piece}
-            return self.async_create_entry(data={**entry.options, CONF_SHOW: {**show, piece: chosen} if chosen else show})
-        entity = entry.options.get(CONF_LINKS, {}).get(piece, "")
+            return self._saved(**{CONF_SHOW: {**show, piece: chosen} if chosen else show})
+        entity = sub.data.get(CONF_LINKS, {}).get(piece, "")
         kinds = ["state", *SHOWN.get(entity.split(".")[0], []), "none"]
         schema = vol.Schema({
             vol.Optional("what"): selector.SelectSelector(selector.SelectSelectorConfig(options=kinds, multiple=True, mode=selector.SelectSelectorMode.LIST, translation_key="show")),
@@ -215,18 +282,35 @@ class UmbrelaOptionsFlow(OptionsFlow):
         })
         now = show.get(piece, {})
         now = {**now, "what": [w for w in now.get("what", []) if w in kinds]}
-        name = next((d.name for d in devices(entry.runtime_data.plan) if d.key == piece), "") if entry.state is ConfigEntryState.LOADED else ""
+        name = next((d.name for d in self._drawn() or [] if d.key == piece), "")
         return self.async_show_form(step_id="value", data_schema=self.add_suggested_values_to_schema(schema, now), description_placeholders={"name": name})
 
-    async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_room(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Co ukázat nad mapou."""
-        entry = self.config_entry
+        sub = self._get_reconfigure_subentry()
         if user_input is not None:
-            return self.async_create_entry(data={**entry.options, CONF_ROOM: {k: v for k, v in user_input.items() if v}})
+            return self._saved(**{CONF_ROOM: {k: v for k, v in user_input.items() if v}})
         fields: dict[Any, Any] = {
             vol.Optional(kind): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class=kind)) for kind in ROOM_VALUES
         }
         fields[vol.Optional(ROOM_CLIMATE)] = selector.EntitySelector(selector.EntitySelectorConfig(domain="climate"))
         fields[vol.Optional(ROOM_OTHER)] = selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor", "binary_sensor"], multiple=True))
-        schema = self.add_suggested_values_to_schema(vol.Schema(fields), entry.options.get(CONF_ROOM, {}))
-        return self.async_show_form(step_id="room", data_schema=schema)
+        schema = self.add_suggested_values_to_schema(vol.Schema(fields), sub.data.get(CONF_ROOM, {}))
+        return self.async_show_form(step_id="room", data_schema=schema, description_placeholders={"name": sub.title})
+
+    async def async_step_area(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Oblast v Home Assistantu. Platí ta u zařízení, tady se jen pohodlně změní."""
+        entry, sub, registry = self._get_entry(), self._get_reconfigure_subentry(), dr.async_get(self.hass)
+        device = registry.async_get_device_by_identifier((DOMAIN, card_id(entry.data[CONF_MAC], sub.unique_id)), entry.entry_id)
+        if device is None:
+            return self.async_abort(reason="not_ready")
+        if user_input is not None:
+            registry.async_update_device(device.id, area_id=user_input.get(CONF_AREA))
+            return self.async_abort(reason="saved")
+        schema = vol.Schema({vol.Optional(CONF_AREA): selector.AreaSelector()})
+        return self.async_show_form(step_id="area", data_schema=self.add_suggested_values_to_schema(schema, {CONF_AREA: device.area_id} if device.area_id else {}), description_placeholders={"name": sub.title})
+
+
+def _choice(names: dict[str, str]) -> vol.Schema:
+    options = [selector.SelectOptionDict(value=k, label=v) for k, v in names.items()]
+    return vol.Schema({vol.Required("piece"): selector.SelectSelector(selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.LIST))})

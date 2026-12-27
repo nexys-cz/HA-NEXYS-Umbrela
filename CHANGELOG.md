@@ -1,5 +1,14 @@
 # Změny
 
+## 0.9.0
+
+- **Místnosti:** jedna Umbrela může mít v Home Assistantu víc místností. Založíš a nakreslíš je na stránce radaru, zaškrtneš Zobrazit v Home Assistantu a do minuty se objeví samy.
+- **Nastavení zvlášť:** u Umbrely je jen to společné (adresa radaru, verze, přehled místností). Entity, hodnoty nad mapou a oblast má každá místnost svoje.
+- **Karta:** v nastavení se vybírá místnost. Každá má vlastní mapu, 3D i výchozí pohled.
+- **Dosavadní nastavení se převede samo** k místnosti, kde radar visí. Entity i jejich `entity_id` zůstávají, zařízení se jmenuje podle místnosti. Údaje o integraci se přesunou k zařízení Umbrela.
+
+Potřebuje Home Assistant 2026.10 nebo novější. Další místnosti umí radar od programu 0.11.0.
+
 ## 0.8.8
 
 - **Klepnutí nic nepřepíná:** u všech prvků na mapě se nejdřív otevřou podrobnosti a ovládá se až v nich. Dřív klepnutí rovnou zapínalo a vypínalo světla a televize.

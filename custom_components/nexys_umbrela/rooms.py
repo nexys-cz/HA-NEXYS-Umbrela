@@ -1,0 +1,194 @@
+"""Místnosti jedné Umbrely.
+
+Zakládají se a kreslí na stránce radaru. V Home Assistantu je každá samostatná
+položka pod Umbrelou a má vlastní nastavení: entity, co ukázat a hodnoty nad mapou.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.helpers.storage import Store
+
+from .const import CONF_AREA, CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN
+
+if TYPE_CHECKING:
+    from .radar import Radar
+
+ROOM = "room"    # druh položky v Home Assistantu
+MAIN = "radar"   # místnost, kde visí radar; ostatní se poznají podle stálého čísla z radaru
+MOVED = "moved"  # nastavení z verzí před 0.9.0 už je u místnosti
+HUB_KEYS = ("integration_update", "integration_check", "integration_version", "integration_source")
+_HEAD = re.compile(r"m1\nM,(\d+),(\d+),(\d+),(\d),(\d+),([^\n]+)\n(.*)", re.S)
+
+
+@dataclass
+class Room:
+    """Místnost, jak ji zná radar."""
+
+    key: str
+    id: int = 0       # pořadí v paměti radaru, může se změnit
+    name: str = ""
+    rev: int = 0
+    text: str = ""    # celý záznam z radaru, u místnosti s radarem prázdný
+
+    @property
+    def plan(self) -> str:
+        """Výkres bez hlavičky."""
+        found = _HEAD.fullmatch(self.text)
+        return found[7] if found else ""
+
+    def holds(self, text: str) -> bool:
+        """Patří záznam opravdu téhle místnosti?"""
+        found = _HEAD.fullmatch(text)
+        return found is not None and found[5] == self.key and found[7].startswith("v1\n") and text.endswith("\n")
+
+
+def listed(data: dict[str, Any]) -> dict[str, Room]:
+    """Místnost s radarem a ty, které mají zaškrtnuto Zobrazit v Home Assistantu."""
+    out: dict[str, Room] = {}
+    for item in data["rooms"]:
+        number, name = int(item["id"]), str(item["name"]).strip()
+        key = str(int(item["uid"])) if number else MAIN
+        if not number or item["ha"]:
+            out[key] = Room(key, number, name, int(item["rev"]))
+    if MAIN not in out:
+        raise ValueError("chybí místnost s radarem")
+    return out
+
+
+def subentry(entry: ConfigEntry, key: str) -> ConfigSubentry | None:
+    """Položka místnosti v Home Assistantu."""
+    return next((s for s in entry.subentries.values() if s.subentry_type == ROOM and s.unique_id == key), None)
+
+
+def card_id(mac: str, key: str) -> str:
+    """Označení místnosti pro kartu; místnost s radarem má stejné jako dřív celý radar."""
+    return mac if key == MAIN else f"{mac}/{key}"
+
+
+def split_id(value: str) -> tuple[str, str]:
+    """Opak card_id."""
+    mac, _, key = value.partition("/")
+    return mac, key or MAIN
+
+
+def rooms_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Které místnosti už v Home Assistantu byly a nastavení těch odebraných."""
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.rooms")
+
+
+class Rooms:
+    """Drží položky v Home Assistantu podle místností v radaru."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, radar: Radar) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.radar = radar
+        self._store = rooms_store(hass, entry.entry_id)
+        self._known: set[str] = set()
+        self._kept: dict[str, dict[str, Any]] = {}
+
+    async def async_load(self) -> None:
+        """Načte, co už bylo."""
+        data = await self._store.async_load() or {}
+        self._known, self._kept = set(data.get("known", ())), dict(data.get("kept", {}))
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: {"known": sorted(self._known), "kept": self._kept}, 1)
+
+    def removed(self) -> list[Room]:
+        """Místnosti, které v Home Assistantu někdo smazal; samy se nevrátí."""
+        return [r for k, r in self.radar.rooms.items() if k != MAIN and subentry(self.entry, k) is None]
+
+    @callback
+    def sync(self) -> list[str]:
+        """Přidá, přejmenuje a odebere položky. Vrátí názvy přidaných."""
+        entries, entry, added = self.hass.config_entries, self.entry, []
+        before = (set(self._known), dict(self._kept))
+        main_lost = subentry(entry, MAIN) is None and entry.state is ConfigEntryState.LOADED
+        for key, room in self.radar.rooms.items():
+            title = room.name or entry.title
+            if (sub := subentry(entry, key)) is not None:
+                if self.radar.rooms_read:
+                    entries.async_update_subentry(entry, sub, title=title)
+            elif key == MAIN or key not in self._known:
+                data = self._kept.pop(key, {})
+                if key == MAIN and not entry.options.get(MOVED):
+                    # Nastavení z dřívějška patří místnosti s radarem. Kopie zůstává pro případ návratu ke starší verzi.
+                    data = {k: entry.options[k] for k in (CONF_LINKS, CONF_SHOW, CONF_ROOM) if entry.options.get(k)}
+                    entries.async_update_entry(entry, options={**entry.options, MOVED: True})
+                entries.async_add_subentry(entry, ConfigSubentry(data=MappingProxyType(data), subentry_type=ROOM, title=title, unique_id=key))
+                if key != MAIN:
+                    added.append(title)
+            self._known.add(key)
+        if self.radar.rooms_read:
+            for sub in list(entry.subentries.values()):
+                if sub.subentry_type == ROOM and sub.unique_id not in self.radar.rooms:
+                    if sub.data:
+                        self._kept[sub.unique_id] = dict(sub.data)
+                    entries.async_remove_subentry(entry, sub.subentry_id)
+            self._known &= set(self.radar.rooms)
+        if (self._known, self._kept) != before:
+            self._save()
+        self._devices()
+        if main_lost:
+            entries.async_schedule_reload(entry.entry_id)
+        return added
+
+    # ---- zařízení -------------------------------------------------------
+    @callback
+    def _devices(self) -> None:
+        """Umbrela a pod ní její místnosti."""
+        registry, entry, mac = dr.async_get(self.hass), self.entry, self.entry.data[CONF_MAC]
+        page = f"http://{self.radar.host}/radar"
+        hub = registry.async_get_or_create(
+            config_entry_id=entry.entry_id, config_subentry_id=None, identifiers={(DOMAIN, hub_id(mac))}, name=entry.title,
+            manufacturer="NEXYS", model="Umbrela", sw_version=self.radar.firmware, configuration_url=page,
+        )
+        for sub in entry.subentries.values():
+            if sub.subentry_type != ROOM:
+                continue
+            mark = (DOMAIN, card_id(mac, sub.unique_id))
+            old = registry.async_get_device_by_identifier(mark, entry.entry_id)
+            if old is not None and old.config_subentry_id is None:
+                self._adopt(old, sub, hub)
+            device = registry.async_get_or_create(
+                config_entry_id=entry.entry_id, config_subentry_id=sub.subentry_id, identifiers={mark}, name=sub.title,
+                manufacturer="NEXYS", model="Místnost", sw_version=None, configuration_url=page, via_device_id=hub.id,
+            )
+            if old is None and device.area_id is None:
+                area = entry.data.get(CONF_AREA) if sub.unique_id == MAIN else None
+                if area is None and (same := ar.async_get(self.hass).async_get_area_by_name(sub.title)):
+                    area = same.id
+                if area:
+                    registry.async_update_device(device.id, area_id=area)
+
+    @callback
+    def _adopt(self, device: dr.DeviceEntry, sub: ConfigSubentry, hub: dr.DeviceEntry) -> None:
+        """Zařízení z verzí před 0.9.0 se stane místností.
+
+        Entity se musí přesunout první. Co by zůstalo na starém místě, to by
+        Home Assistant při přesunu zařízení smazal i s nastavením.
+        """
+        entities, devices = er.async_get(self.hass), dr.async_get(self.hass)
+        mac = self.entry.data[CONF_MAC]
+        if device.area_id and not hub.area_id:
+            devices.async_update_device(hub.id, area_id=device.area_id)
+        for item in er.async_entries_for_config_entry(entities, self.entry.entry_id):
+            if item.unique_id.removeprefix(f"{mac}_") in HUB_KEYS:
+                entities.async_update_entity(item.entity_id, device_id=hub.id)
+            elif item.config_subentry_id is None:
+                entities.async_update_entity(item.entity_id, config_subentry_id=sub.subentry_id)
+        devices.async_update_device(device.id, new_config_subentry_id=sub.subentry_id)
+
+
+def hub_id(mac: str) -> str:
+    """Označení zařízení Umbrela, pod kterým jsou místnosti."""
+    return f"{mac}_umbrela"

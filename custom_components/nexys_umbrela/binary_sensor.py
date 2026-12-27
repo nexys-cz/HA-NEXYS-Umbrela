@@ -12,6 +12,7 @@ from .const import DOMAIN, VERSION
 from .entity import ReleaseEntity, UmbrelaEntity
 from .plan import title
 from .radar import COUNT, Radar
+from .rooms import MAIN, subentry
 
 ICONS = (
     (("Vana", "vana", "Vany", "vany"), "mdi:bathtub"),
@@ -27,6 +28,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddCon
     """Čidla podle výkresu: přidají se, přejmenují i smažou sama."""
     radar: Radar = entry.runtime_data
     registry = er.async_get(hass)
+    home = subentry(entry, MAIN).subentry_id
     known: dict[str, _Drawn] = {}
     cleaned: set[str] = set()
 
@@ -68,9 +70,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddCon
         for sensor in new:
             known[sensor.key] = sensor
         if new:
-            add(new)
+            add(new, config_subentry_id=home)
 
-    add([RoomSensor(radar, "occupied"), UpdateSensor(radar, hass.data[DOMAIN]["release"], "integration_update")])
+    add([RoomSensor(radar, "occupied")], config_subentry_id=home)
+    add([UpdateSensor(radar, hass.data[DOMAIN]["release"], "integration_update")])
     follow()
     entry.async_on_unload(radar.listen(follow))
 
