@@ -7,7 +7,7 @@ const ONLY_MAP = "location.search==='?mapa'";
 const DEFAULTS = {
   theme: 'auto', background: 'radar', height: 75, solid: false,
   heading: true, counts: true, furniture: true, names: true, access: true, zones: 'all', openings: true, grid: true, sizes: true, sensor: true, trails: true, history: true,
-  lights: true, dim: 'light', dim_lux: 100, climate: true,
+  lights: true, dim: 'lux', dim_lux: 100, climate: true,
 };
 const OWN_DOT = [70, 216, 198];
 
@@ -26,7 +26,8 @@ function inPage(theme) {
   const still = matchMedia('(prefers-reduced-motion: reduce)'), WHITE = [255, 224, 184];
   const isTv = it => !it.lk && artOf(it) === 'tv';
   const isHeat = it => !it.lk && artOf(it) === 'radiator', HOT = [255, 112, 40];
-  const linked = () => view.lights === false ? [] : R().items.filter(i => i.t === 'F' && devs[i.id]);
+  // LED u nábytku (stránka od verze 0.9.17) je světlo navíc, má číslo kusu s písmenem l
+  const linked = () => view.lights === false ? [] : R().items.filter(i => i.t === 'F').flatMap(i => [...(devs[i.id] ? [i] : []), ...(i.le && devs[i.id + 'l'] && typeof ledOf === 'function' ? [ledOf(i, R())] : [])]);
   const playing = () => { try { return !still.matches && linked().some(i => isTv(i) && devs[i.id].tv === 'play'); } catch (_) { return false; } };
   const FADE = [[0, 1], [.2, .8], [.45, .45], [.7, .17], [.88, .04], [1, 0]];
   const stops = (g, list, tint, much = 1) => { for (const [at, a] of list) g.addColorStop(at, tint(a * much)); return g; };
@@ -791,8 +792,8 @@ class NexysUmbrelaCardEditor extends HTMLElement {
       { type: 'expandable', name: 'show', flatten: true, title: 'Co ukázat', schema: [
         { type: 'grid', name: '', schema: ['heading', 'counts', 'climate', 'lights', 'trails', 'history', 'furniture', 'names', 'access', 'openings', 'grid', 'sizes', 'sensor'].map(onOff) },
         { name: 'zones', selector: pick(['all', 'Všechny'], ['on', 'Jen zapnuté'], ['none', 'Žádné']) },
-        { name: 'dim', selector: pick(['light', 'Když je zhasnuté stropní světlo'], ['lux', 'Podle čidla osvětlení (lx)'], ['off', 'Nikdy']) },
-        ...(this._config.dim === 'lux' ? [{ name: 'dim_lux', selector: { number: { min: 5, max: 1000, step: 5, mode: 'box', unit_of_measurement: 'lx' } } }] : []),
+        { name: 'dim', selector: pick(['lux', 'Podle čidla osvětlení (lx)'], ['light', 'Když je zhasnuté stropní světlo'], ['off', 'Nikdy']) },
+        ...((this._config.dim ?? DEFAULTS.dim) === 'lux' ? [{ name: 'dim_lux', selector: { number: { min: 5, max: 1000, step: 5, mode: 'box', unit_of_measurement: 'lx' } } }] : []),
       ] },
     ];
     this._form.data = { ...DEFAULTS, dot: OWN_DOT, ...this._config, ...(typeof this._config.dim === 'boolean' ? { dim: this._config.dim ? 'light' : 'off' } : {}) };

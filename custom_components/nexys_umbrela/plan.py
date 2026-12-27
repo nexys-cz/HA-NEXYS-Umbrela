@@ -61,7 +61,7 @@ def seats(text: str) -> list[Seat] | None:
     items: list[dict] = []
     last: dict | None = None
     for kind, n, label in _rows(text):
-        if kind in ("P", "R", "A", "L", "H", "I", "C"):
+        if kind in ("P", "R", "A", "L", "H", "I", "C", "X", "E"):
             if last is not None and kind == "A":
                 last["a"], last["x"], last["y"] = n[0], last["x"] + n[1] / 100, last["y"] + n[2] / 100
             if last is not None and kind == "I":
@@ -114,7 +114,7 @@ SHADES = {1: "žaluzie", 2: "svislé žaluzie", 3: "roleta", 4: "závěs"}
 class Device:
     """Kus ve výkresu, ke kterému jde vybrat entitu."""
 
-    key: str   # číslo kusu, u žaluzií s písmenem c
+    key: str   # číslo kusu, u žaluzií s písmenem c, u LED na nábytku s písmenem l
     kind: str  # light, tv, heater, window (i dveře), cover, other
     name: str  # v celém výkresu jen jednou
 
@@ -124,19 +124,21 @@ def devices(text: str) -> list[Device]:
     found: list[dict] = []
     last: dict | None = None
     for kind, n, label in _rows(text):
-        if kind in ("P", "R", "A", "L", "H", "I", "C"):
+        if kind in ("P", "R", "A", "L", "H", "I", "C", "X", "E"):
             if last is not None and kind == "L":
                 last["light"] = True
             if last is not None and kind == "H":
                 last["link"] = bool(n[0])
                 # Samé nuly má okno z firmwaru 0.9.11 a 0.9.12: čidlo i žaluzie
                 last["shade"], last["contact"] = (n[1], bool(n[2])) if n[1] or n[2] else (1, True)
+            if last is not None and kind == "E":
+                last["led"] = n[0] > 0
             if last is not None and kind == "I":
                 last["id"] = n[0]
             continue
         last = None
         if kind.upper() in ("F", "G", "K", "T", "N"):
-            last = {"id": 0, "light": False, "link": None, "name": label.strip(), "opening": False}
+            last = {"id": 0, "light": False, "link": None, "name": label.strip(), "opening": False, "led": False}
             found.append(last)
         elif kind in ("O", "D") and 0 <= n[0] < 4:
             last = {"id": 0, "light": False, "link": None, "name": f"{'Okno' if kind == 'O' else 'Dveře'} {WALLS[n[0]]}", "opening": True}
@@ -150,7 +152,9 @@ def devices(text: str) -> list[Device]:
         seen[base] = seen.get(base, 0) + 1
         low = it["name"].lower()
         kind = "other" if it["opening"] else "light" if it["light"] else "tv" if TV.search(low) else "heater" if HEATER.search(low) else "other"
-        if not it["id"] or not (kind != "other" if it["link"] is None else it["link"]):
+        linked = kind != "other" if it["link"] is None else it["link"]
+        led = not it["opening"] and it["led"]
+        if not it["id"] or not (linked or led):
             continue
         name = next(t for t in (base if n == 1 else f"{base} {n}" for n in range(seen[base], 2000)) if t not in used)
         used.add(name)
@@ -160,7 +164,10 @@ def devices(text: str) -> list[Device]:
             if it["shade"] in SHADES:
                 out.append(Device(f"{it['id']}c", "cover", f"{name} – {SHADES[it['shade']]}"))
         else:
-            out.append(Device(str(it["id"]), kind, name))
+            if linked:
+                out.append(Device(str(it["id"]), kind, name))
+            if led:
+                out.append(Device(f"{it['id']}l", "light", f"{name} – LED"))
     return out
 
 

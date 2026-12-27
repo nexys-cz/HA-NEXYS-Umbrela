@@ -1,5 +1,14 @@
 # Změny
 
+## 0.8.3
+
+- **LED podsvícení nábytku:** kusu, u kterého ho na stránce radaru zaškrtneš, se v nastavení integrace nabídne vlastní světlo. Mapa pak ukáže jeho barvu a jas a klepnutím ho zapneš.
+- **Šero podle luxů:** když je v Hodnotách místnosti vybrané čidlo osvětlení, mapa se podle něj ztmaví sama. Dřív se to muselo zapnout v kartě. Ve 3D je šero výraznější.
+- Osoba ve 3D neprochází nábytkem.
+- Mapa ukazuje novinky ze stránky radaru: Kallax a komodu s vlastním počtem přihrádek a šuplíků, poličky a nábytek pověšený na zdi, výšku LED pásku a niku pod stropem, druhou barvu nábytku a konferenční stolek bez nohou.
+
+Novinky potřebují v radaru program 0.9.17.
+
 ## 0.8.2
 
 - **Přiblížení 3D mapy:** tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl. Posun dvěma prsty nebo tažením se Shiftem, jedno tlačítko vrátí původní pohled.
