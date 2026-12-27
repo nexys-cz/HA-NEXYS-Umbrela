@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 import logging
 import re
+from typing import Any
 
 from aiohttp import ClientError, ClientTimeout
 
@@ -38,18 +39,25 @@ class Release:
         latest = numbers(self.latest)
         return None if latest is None else latest > numbers(VERSION)
 
+    def _store(self) -> tuple[str, Any]:
+        """Marketplace je součástí Home Assistantu od 2026.11, do té doby byl HACS zvlášť."""
+        if entries := self._hass.config_entries.async_loaded_entries("marketplace"):
+            return "marketplace", entries[0].runtime_data
+        return "hacs", self._hass.data.get("hacs")
+
     @property
     def source(self) -> str:
-        """HACS jen tehdy, když běžící verzi opravdu stáhl on."""
+        """Marketplace nebo HACS jen tehdy, když běžící verzi opravdu stáhl."""
+        name, store = self._store()
         try:
-            data = self._hass.data["hacs"].repositories.get_by_full_name(REPOSITORY).data
+            data = store.repositories.get_by_full_name(REPOSITORY).data
             if not data.installed:
                 return "manual"
             stored = numbers(data.installed_version)
-        except (KeyError, AttributeError):
+        except AttributeError:
             return "manual"
-        # Starší číslo v HACS znamená, že soubory potom někdo přepsal ručně
-        return "manual" if stored is not None and stored < numbers(VERSION) else "hacs"
+        # Starší číslo znamená, že soubory potom někdo přepsal ručně
+        return "manual" if stored is not None and stored < numbers(VERSION) else name
 
     @callback
     def listen(self, update: Callable[[], None]) -> Callable[[], None]:
@@ -71,24 +79,24 @@ class Release:
             pass
         self.refresh()
         if self.newer and (again or self._told != self.latest):
-            await self._tell_hacs()
+            await self._tell_store()
         return numbers(tag) is not None
 
-    async def _tell_hacs(self) -> None:
-        """HACS kontroluje vlastní repozitáře jednou za 48 hodin. Tohle je totéž, co jeho „Aktualizovat informace“."""
+    async def _tell_store(self) -> None:
+        """Marketplace i HACS kontrolují přidané repozitáře jednou za 48 hodin. Tohle je totéž, co jejich ruční obnovení."""
+        name, store = self._store()
+        if store is None:
+            return
         try:
-            hacs = self._hass.data["hacs"]
-            repository = hacs.repositories.get_by_full_name(REPOSITORY)
+            repository = store.repositories.get_by_full_name(REPOSITORY)
             if repository is None or not repository.data.installed:
                 return
             await repository.update_repository(ignore_issues=True, force=True)
-            await hacs.data.async_write()
-            hacs.coordinators[repository.data.category].async_update_listeners()
+            await store.data.async_write()
+            store.coordinators[repository.data.category].async_update_listeners()
             self._told = self.latest
-        except KeyError:
-            return
-        except Exception as err:  # noqa: BLE001 - cizí doplněk, jeho chyba nesmí nic zastavit
-            _LOGGER.debug("HACS se nepodařilo obnovit: %s", err)
+        except Exception as err:  # noqa: BLE001 - cizí kód, jeho chyba nesmí nic zastavit
+            _LOGGER.debug("%s se nepodařilo obnovit: %s", name, err)
 
     @callback
     def refresh(self, _event=None) -> None:

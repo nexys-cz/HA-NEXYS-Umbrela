@@ -51,10 +51,10 @@ class SourceSensor(ReleaseEntity, SensorEntity):
 
     _attr_icon = "mdi:github"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["hacs", "manual"]
+    _attr_options = ["marketplace", "hacs", "manual"]
     _attr_extra_state_attributes = {"repository": f"https://github.com/{REPOSITORY}"}
 
     @property
     def native_value(self) -> str:
-        """HACS, nebo ruční instalace."""
+        """Marketplace, HACS, nebo ruční instalace."""
         return self.release.source

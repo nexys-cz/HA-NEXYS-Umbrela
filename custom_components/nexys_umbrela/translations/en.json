@@ -104,6 +104,7 @@
       "integration_source": {
         "name": "Integration source",
         "state": {
+          "marketplace": "GitHub via Marketplace",
           "hacs": "GitHub via HACS",
           "manual": "Manual install"
         }

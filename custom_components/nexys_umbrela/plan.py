@@ -107,6 +107,7 @@ HEATER = re.compile(r"radiát|topen")
 
 
 WALLS = ("nahoře", "dole", "vlevo", "vpravo")
+SHADES = {1: "žaluzie", 2: "svislé žaluzie", 3: "roleta", 4: "závěs"}
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,7 @@ class Device:
     """Kus ve výkresu, ke kterému jde vybrat entitu."""
 
     key: str   # číslo kusu, u žaluzií s písmenem c
-    kind: str  # light, tv, heater, window, cover, other
+    kind: str  # light, tv, heater, window (i dveře), cover, other
     name: str  # v celém výkresu jen jednou
 
 
@@ -128,15 +129,17 @@ def devices(text: str) -> list[Device]:
                 last["light"] = True
             if last is not None and kind == "H":
                 last["link"] = bool(n[0])
+                # Samé nuly má okno z firmwaru 0.9.11 a 0.9.12: čidlo i žaluzie
+                last["shade"], last["contact"] = (n[1], bool(n[2])) if n[1] or n[2] else (1, True)
             if last is not None and kind == "I":
                 last["id"] = n[0]
             continue
         last = None
         if kind.upper() in ("F", "G", "K", "T", "N"):
-            last = {"id": 0, "light": False, "link": None, "name": label.strip(), "window": False}
+            last = {"id": 0, "light": False, "link": None, "name": label.strip(), "opening": False}
             found.append(last)
-        elif kind == "O" and 0 <= n[0] < 4:
-            last = {"id": 0, "light": False, "link": None, "name": f"Okno {WALLS[n[0]]}", "window": True}
+        elif kind in ("O", "D") and 0 <= n[0] < 4:
+            last = {"id": 0, "light": False, "link": None, "name": f"{'Okno' if kind == 'O' else 'Dveře'} {WALLS[n[0]]}", "opening": True}
             found.append(last)
     out: list[Device] = []
     used: set[str] = set()
@@ -146,13 +149,16 @@ def devices(text: str) -> list[Device]:
         base = it["name"] or ("Světlo" if it["light"] else "Bez popisku")
         seen[base] = seen.get(base, 0) + 1
         low = it["name"].lower()
-        kind = "other" if it["window"] else "light" if it["light"] else "tv" if TV.search(low) else "heater" if HEATER.search(low) else "other"
+        kind = "other" if it["opening"] else "light" if it["light"] else "tv" if TV.search(low) else "heater" if HEATER.search(low) else "other"
         if not it["id"] or not (kind != "other" if it["link"] is None else it["link"]):
             continue
         name = next(t for t in (base if n == 1 else f"{base} {n}" for n in range(seen[base], 2000)) if t not in used)
         used.add(name)
-        if it["window"]:
-            out += [Device(str(it["id"]), "window", name), Device(f"{it['id']}c", "cover", f"{name} – žaluzie")]
+        if it["opening"]:
+            if it["contact"]:
+                out.append(Device(str(it["id"]), "window", name))
+            if it["shade"] in SHADES:
+                out.append(Device(f"{it['id']}c", "cover", f"{name} – {SHADES[it['shade']]}"))
         else:
             out.append(Device(str(it["id"]), kind, name))
     return out

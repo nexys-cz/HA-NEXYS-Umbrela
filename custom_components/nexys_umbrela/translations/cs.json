@@ -104,6 +104,7 @@
       "integration_source": {
         "name": "Zdroj integrace",
         "state": {
+          "marketplace": "GitHub přes Marketplace",
           "hacs": "GitHub přes HACS",
           "manual": "Ruční instalace"
         }

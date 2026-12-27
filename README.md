@@ -4,11 +4,13 @@ Stropní radary NEXYS Umbrela v Home Assistantu: počet osob, obsazená místa k
 
 ## Instalace
 
-**Přes HACS (doporučeno):** HACS → tři tečky vpravo nahoře → Vlastní repozitáře → vlož `https://github.com/nexys-cz/HA-NEXYS-Umbrela`, druh Integrace → Přidat. Pak ji v HACS vyhledej, dej Stáhnout a restartuj Home Assistant.
+**Home Assistant 2026.11 a novější (doporučeno):** Nastavení → **Marketplace** → vpravo nahoře **Přidat z odkazu** (Add from link) → vlož `https://github.com/nexys-cz/HA-NEXYS-Umbrela`. Marketplace si k tomu poprvé řekne o propojení s účtem GitHub, bez něj vlastní repozitáře nečte. Pak integraci v seznamu otevři, dej **Instalovat** a restartuj Home Assistant.
+
+**Starší Home Assistant s HACS:** HACS → tři tečky vpravo nahoře → Vlastní repozitáře → vlož stejnou adresu, druh Integrace → Přidat. Pak ji vyhledej, dej Stáhnout a restartuj Home Assistant.
 
 O nové verzi dá Home Assistant vědět v **Nastavení → Aktualizace**. Po aktualizaci ho restartuj.
 
-U každého radaru jsou v části **Diagnostika** údaje: verze integrace, její zdroj (GitHub přes HACS, nebo ruční instalace) a jestli je k dispozici aktualizace. Integrace se na poslední vydání ptá GitHubu po startu a pak každou hodinu, hned to udělá tlačítko **Zkontrolovat aktualizaci**. Novou verzi pak rovnou ukáže i Nastavení → Aktualizace, pokud je integrace stažená přes HACS.
+U každého radaru jsou v části **Diagnostika** údaje: verze integrace, její zdroj (Marketplace, HACS, nebo ruční instalace) a jestli je k dispozici aktualizace. Integrace se na poslední vydání ptá GitHubu po startu a pak každou hodinu, hned to udělá tlačítko **Zkontrolovat aktualizaci**. Novou verzi pak rovnou ukáže i Nastavení → Aktualizace, pokud je integrace nainstalovaná přes Marketplace nebo HACS.
 
 **Ručně:** složku `custom_components/nexys_umbrela` zkopíruj do `/config/custom_components/` v Home Assistantu a restartuj ho.
 
@@ -33,13 +35,13 @@ Když se zóna jmenuje stejně jako nábytek, dostane její čidlo příponu, t�
 ## Světla, televize, topení a hodnoty místnosti
 
 1. Na stránce radaru dej **Upravit místnost → Nábytek a doplňky → Světla a doplňky** a nakresli stropní světlo, lampu, bodové světlo, LED pásek, televizi nebo radiátor. Dosah světla nastavíš tažením bodu na jeho okraji.
-2. U každého prvku rozhoduje zaškrtnutí **Propojit s Home Assistantem**, jestli se v Home Assistantu nabídne. Světla, televize a topení ho mají zaškrtnuté samy, u oken, pračky a dalších kusů ho zaškrtni.
+2. U každého prvku rozhoduje zaškrtnutí **Propojit s Home Assistantem**, jestli se v Home Assistantu nabídne. Světla, televize a topení ho mají zaškrtnuté samy, u pračky a dalších kusů ho zaškrtni. Okna a dveře mají vlastní volby.
 3. V Home Assistantu otevři **Nastavení → Zařízení a služby → NEXYS Umbrela → ozubené kolo u radaru**:
    - **Prvky na mapě a jejich entity:** ke každému prvku vyber entitu.
    - **Co ukázat u prvků na mapě:** stav, jas, požadovaná nebo naměřená teplota, případně hodnoty dalších entit, třeba výkon pračky.
    - **Hodnoty místnosti nad mapou:** teplota, vlhkost, osvětlení, CO₂, termostat a další čidla. S termostatem se ukáže „22,4 °C → 23 °C“, tedy naměřená a požadovaná teplota.
 
-Karta kreslí světlo ve skutečné barvě a jasu, obrazovku televize podle toho, jestli hraje, a radiátor oranžově, když topí. U okna jde vybrat čidlo otevření a žaluzie: otevřené okno má na mapě pootevřená křídla a žaluzie jsou lišta podél okna, vyplněná podle toho, jak moc jsou stažené.
+Karta kreslí světlo ve skutečné barvě a jasu, obrazovku televize podle toho, jestli hraje, a radiátor oranžově, když topí. U okna na stránce radaru zvolíš, jestli má čidlo otevření a jaké má stínění (vodorovné nebo svislé žaluzie, roleta, závěs), u dveří čidlo otevření. Otevřené okno a dveře jsou na mapě oranžově, zavřené dveře mají křídlo ve zdi. Stínění je lišta podél okna, vyplněná podle toho, jak moc je zatažené.
 
 Klepnutí na světlo nebo televizi je zapne nebo vypne, podržení otevře podrobnosti. U ostatních prvků otevře podrobnosti už klepnutí, aby se topení, pračka nebo žaluzie nepřepnuly omylem.
 
@@ -64,6 +66,6 @@ Stránku i data předává Home Assistant, takže mapa funguje i zvenku a radar 
 
 ## Co radar potřebuje
 
-- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11
+- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13
 - `api` bez šifrování. Se šifrováním se radar přidá jen tehdy, když se v síti ohlásí sám.
 - vlastní IP adresu. Do dalšího radaru proto nenahrávej nastavení s `use_address` prvního radaru.

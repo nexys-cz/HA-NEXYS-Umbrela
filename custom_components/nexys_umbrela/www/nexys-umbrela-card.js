@@ -66,22 +66,31 @@ function inPage(theme) {
       c.restore();
     } else { c.fillStyle = stops(c.createRadialGradient(x, y, 0, x, y, r), FADE, tint); c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill(); }
   };
-  // Propojená okna: čidlo otevření má číslo okna, žaluzie totéž číslo s písmenem c
-  const wins = () => view.lights === false || view.openings === false ? [] : R().items.filter(i => i.t === 'O' && i.id && (devs[i.id] || devs[i.id + 'c']));
+  // Propojená okna a dveře: čidlo otevření má číslo okna, stínění totéž číslo s písmenem c
+  const wins = () => view.lights === false || view.openings === false ? [] : R().items.filter(i => i.t !== 'F' && i.id && (devs[i.id] || devs[i.id + 'c']));
   const windows = () => {
     for (const it of wins()) {
       const g = openingPx(it), size = Math.hypot(g.x2 - g.x1, g.y2 - g.y1), ux = (g.x2 - g.x1) / size, uy = (g.y2 - g.y1) / size, sash = devs[it.id], blind = devs[it.id + 'c'];
       const at = (d, n) => [g.x1 + ux * d + g.nx * n, g.y1 + uy * d + g.ny * n];
       if (blind && blind.pos !== null) {
-        // Lišta podél okna, vyplněná podle toho, jak moc jsou žaluzie stažené. Pootočené lamely mají mezery.
-        const down = (size - 4) * (1 - blind.pos / 100);
-        line(...at(1, 10), ...at(size - 1, 10), '#8fa9c1', 9); line(...at(2, 10), ...at(size - 2, 10), '#13243a', 6.6);
-        if (down > 1) {
-          if (blind.tilt > 10) for (let d = 4; d < down + 2; d += 5) line(...at(d - 1.5, 7), ...at(d + 1.5, 13), '#c5d6e6', 1.8);
-          else line(...at(2, 10), ...at(2 + down, 10), '#c5d6e6', 5);
-        }
+        // Lišta podél okna, vyplněná podle toho, jak moc je zatažené
+        const cover = (size - 4) * (1 - blind.pos / 100), kind = it.hb || 1, tone = '#c5d6e6', mid = 11;
+        ctx.lineCap = 'round'; line(...at(2, mid), ...at(size - 2, mid), '#8fa9c155', 7);
+        if (cover > 1 && kind === 4) {                // závěs se stahuje z obou stran ve vlnách
+          for (const [from, dir] of [[2, 1], [size - 2, -1]]) {
+            ctx.beginPath(); ctx.moveTo(...at(from, mid));
+            for (let d = 1; d <= cover / 2; d++) ctx.lineTo(...at(from + dir * d, mid + 3 * Math.sin(d * .9)));
+            ctx.strokeStyle = tone; ctx.lineWidth = 2; ctx.stroke();
+          }
+        } else if (cover > 1 && kind === 2) {         // svislé lamely, pootočené stojí napříč
+          const lean = blind.tilt > 10 ? .6 : 2.6;
+          for (let d = 4; d < cover + 1; d += 5) line(...at(d - lean, mid - 3), ...at(d + lean, mid + 3), tone, 1.8);
+        } else if (cover > 1 && kind === 1 && blind.tilt > 10) {
+          for (let d = 4; d < cover + 1; d += 6) line(...at(d - 1.2, mid), ...at(d + 1.2, mid), tone, 4);
+        } else if (cover > 1) line(...at(2, mid), ...at(2 + cover, mid), tone, kind === 3 ? 3 : 5);
+        ctx.lineCap = 'butt';
       }
-      if (sash?.on) {
+      if (it.t === 'O' && sash?.ok && sash.on) {
         const leaf = (from, dir, long) => line(...at(from, 0), ...at(from + dir * long * .82, long * .57), '#f59e0b', 3.5);
         ctx.lineCap = 'round';
         if (it.s >= 100) { leaf(0, 1, size / 2); leaf(size, -1, size / 2); } else leaf(0, 1, size);
@@ -198,7 +207,7 @@ function inPage(theme) {
     wrap('drawFloor', draw => (...a) => { radar = false; draw(...a); });
     wrap('drawPlan', draw => (...a) => { if (view.furniture !== false) draw(...a); });
     wrap('drawAccess', draw => (...a) => { if (view.access !== false) draw(...a); });
-    wrap('drawOpening', draw => (...a) => { if (view.openings !== false) draw(...a); });
+    wrap('drawOpening', draw => (it, on) => { const d = it.t === 'D' && it.id && view.lights !== false && devs[it.id]; if (view.openings !== false) draw(it, on, d?.ok ? d.on : undefined); });
     wrap('drawZone', draw => (z, i) => { if (view.zones !== 'none' && (view.zones !== 'on' || z.enabled)) draw(z, i); });
     wrap('drawFloor', draw => (o, b) => { draw(o, b); try { under(o, b); } catch (_) { /* bez svícení */ } });
     wrap('planLayer', draw => (o, b) => { draw(o, b); try { over(o, b); } catch (_) { /* bez svícení */ } });
@@ -268,8 +277,8 @@ class NexysUmbrelaCard extends HTMLElement {
     this._stop();
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
-      ha-card{--bg:#111214;--fg:#f1f2f4;--soft:#a3a6ad;--warn:#ffb199;--edge:#9a9da5;display:block;overflow:hidden;background:var(--bg);color:var(--fg);padding:10px 12px 12px;box-sizing:border-box}
-      ha-card.light{--bg:#eeeeef;--fg:#1b1c1f;--soft:#5f6268;--warn:#b3401a;--edge:#7d8087}
+      ha-card{--bg:#1a1b1e;--fg:#e6e7ea;--soft:#a3a6ad;--warn:#ffb199;--edge:#9a9da5;display:block;overflow:hidden;background:var(--bg);color:var(--fg);padding:10px 12px 12px;box-sizing:border-box}
+      ha-card.light{--bg:#ffffff;--fg:#2a2c31;--soft:#5f6268;--warn:#b3401a;--edge:#7d8087}
       ha-card.plain{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);--fg:var(--primary-text-color)}
       .title{font-weight:600;font-size:15px;text-align:center}.title:empty{display:none}
       .note{color:var(--warn);font-size:13px;text-align:center;padding:4px 0}.note:empty{display:none}
@@ -349,7 +358,7 @@ class NexysUmbrelaCard extends HTMLElement {
   // Text u kusu na mapě. Bez vlastního výběru jen to nejdůležitější podle druhu entity.
   _label(entity, show, s, level, on) {
     const domain = entity.split('.')[0], extra = (show?.extra || []).map(e => this._value(this._hass.states[e]));
-    const what = show?.what || [{ light: 'brightness', climate: 'target', water_heater: 'target', media_player: 'none', switch: 'none', input_boolean: 'none', remote: 'none', cover: 'position' }[domain] || (['window', 'door', 'opening'].includes(s.attributes.device_class) ? 'none' : 'state')];
+    const what = show?.what || [{ light: 'brightness', climate: 'target', water_heater: 'target', media_player: 'none', switch: 'none', input_boolean: 'none', remote: 'none', cover: 'position' }[domain] || (['window', 'door', 'garage_door', 'opening'].includes(s.attributes.device_class) ? 'none' : 'state')];
     const one = {
       state: () => this._value(s),
       brightness: () => on && (show?.what || level < .995) ? `${Math.max(1, Math.round(level * 100))} %` : '',
@@ -382,7 +391,7 @@ class NexysUmbrelaCard extends HTMLElement {
       if (!s) continue;
       const on = this._active(entity, s), { brightness, rgb_color: rgb } = s.attributes, show = this._scene.show?.[id];
       const level = on && brightness > 0 ? brightness / 255 : 1;
-      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on), auto: !show };
+      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on), auto: !show, ok: !['unavailable', 'unknown'].includes(s.state) };
       if (entity.startsWith('cover.')) {
         const { current_position: p, current_tilt_position: t } = s.attributes;
         out[id].pos = ['unavailable', 'unknown'].includes(s.state) ? null : Number.isFinite(p) ? p : on ? 100 : 0;

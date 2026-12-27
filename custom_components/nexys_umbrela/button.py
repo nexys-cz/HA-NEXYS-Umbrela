@@ -23,6 +23,6 @@ class CheckButton(ReleaseEntity, ButtonEntity):
     _attr_icon = "mdi:refresh"
 
     async def async_press(self) -> None:
-        """Zkontroluje verzi a obnoví ji i v HACS."""
+        """Zkontroluje verzi a obnoví ji i v Marketplace nebo HACS."""
         if not await self.release.async_check(again=True):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="no_answer")
