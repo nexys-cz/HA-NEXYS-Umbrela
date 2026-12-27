@@ -1,0 +1,24 @@
+"""Společné konstanty."""
+
+DOMAIN = "nexys_umbrela"
+VERSION = "0.6.1"
+CONF_MAC = "mac"
+CONF_AREA = "area"
+CONF_LINKS = "links"    # číslo kusu ve výkresu -> entita, u žaluzií s písmenem c
+CONF_SHOW = "show"      # číslo kusu ve výkresu -> co u něj ukázat
+CONF_ROOM = "room"      # co ukázat nad mapou
+
+# Hodnoty místnosti v pořadí, v jakém se ukazují
+ROOM_VALUES = ("temperature", "humidity", "illuminance", "carbon_dioxide")
+ROOM_CLIMATE = "climate"
+ROOM_OTHER = "other"
+
+# Umbrela se pozná podle typu zařízení, začátek názvu je záloha.
+PROJECT = "nexys.umbrela"
+NAME_PREFIX = "nexys-umbrela"
+
+SCAN_HOURS = 6          # jak často hledat nové radary, které se samy neohlásily
+PLAN_SECONDS = 300      # jak často číst výkres místnosti pro jistotu, změnu radar ohlásí hned
+PEOPLE_SECONDS = 0.3    # polohy osob, jen když se někdo dívá na mapu
+SILENCE_SECONDS = 45    # po takové době ticha je radar nedostupný
+LOST_SECONDS = 180      # potom ho začít hledat na jiné IP adrese

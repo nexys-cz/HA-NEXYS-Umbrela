@@ -1,0 +1,121 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "progress": {
+      "scan": "Hledám radary Umbrela v domácí síti. Trvá to asi 10 sekund."
+    },
+    "step": {
+      "pick": {
+        "title": "Nalezené radary",
+        "description": "Vyber radar. Ostatní se pak nabídnou mezi objevenými zařízeními.",
+        "data": {
+          "radar": "Radar"
+        }
+      },
+      "manual": {
+        "title": "Adresa radaru",
+        "description": "Žádný další radar jsem v síti nenašel. Zadej jeho IP adresu.",
+        "data": {
+          "host": "IP adresa"
+        }
+      },
+      "confirm": {
+        "title": "Přidat radar",
+        "description": "{name}\n\nIP adresa: {host}\nMAC adresa: {mac}",
+        "data": {
+          "name": "Název",
+          "area": "Místnost"
+        }
+      }
+    },
+    "error": {
+      "not_found": "Na této adrese žádný radar Umbrela neodpovídá."
+    },
+    "abort": {
+      "already_configured": "Tento radar už je přidaný.",
+      "already_in_progress": "Tento radar se právě přidává.",
+      "not_umbrela": "Toto zařízení není radar Umbrela."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Nastavení radaru",
+        "menu_options": {
+          "devices": "Prvky na mapě a jejich entity",
+          "values": "Co ukázat u prvků na mapě",
+          "room": "Hodnoty místnosti nad mapou"
+        }
+      },
+      "devices": {
+        "title": "Prvky na mapě a jejich entity",
+        "description": "Ke každému prvku z výkresu vyber entitu. Co necháš prázdné, zůstane na mapě jen nakreslené. Který prvek se tu nabízí, zaškrtneš na stránce radaru."
+      },
+      "values": {
+        "title": "Co ukázat u prvků na mapě",
+        "description": "Vyber prvek. Nabízejí se jen ty, které mají entitu.",
+        "data": {
+          "piece": "Prvek"
+        }
+      },
+      "value": {
+        "title": "Co ukázat: {name}",
+        "description": "Když nic nevybereš, ukáže se u ztlumeného světla jas, u topení požadovaná teplota a u čidla jeho stav.",
+        "data": {
+          "what": "Z propojené entity",
+          "extra": "Hodnoty dalších entit"
+        },
+        "data_description": {
+          "extra": "Třeba výkon nebo zbývající čas pračky."
+        }
+      },
+      "room": {
+        "title": "Hodnoty místnosti nad mapou",
+        "description": "Ukážou se jen vyplněné.",
+        "data": {
+          "temperature": "Teplota",
+          "humidity": "Vlhkost",
+          "illuminance": "Osvětlení (lx)",
+          "carbon_dioxide": "CO₂",
+          "climate": "Termostat (požadovaná teplota)",
+          "other": "Další čidla"
+        }
+      }
+    },
+    "abort": {
+      "no_devices": "Ve výkresu zatím není nic k propojení. Na stránce radaru dej Upravit místnost, nakresli třeba světlo, nebo u prvku zaškrtni Propojit s Home Assistantem.",
+      "not_ready": "Radar teď není dostupný, zkus to za chvíli.",
+      "no_links": "Zatím nemá žádný prvek vybranou entitu."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "people": {
+        "name": "Osob v místnosti",
+        "unit_of_measurement": "osob"
+      },
+      "people_seen": {
+        "name": "Osob vidí radar",
+        "unit_of_measurement": "osob"
+      }
+    },
+    "binary_sensor": {
+      "occupied": {
+        "name": "Obsazeno"
+      }
+    }
+  },
+  "selector": {
+    "show": {
+      "options": {
+        "state": "Stav",
+        "brightness": "Jas",
+        "target": "Požadovaná teplota",
+        "current": "Naměřená teplota",
+        "media_title": "Co hraje",
+        "position": "Poloha (100 % je otevřeno)",
+        "none": "Nic"
+      }
+    }
+  }
+}

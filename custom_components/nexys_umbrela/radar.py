@@ -1,0 +1,340 @@
+"""Spojení s jedním radarem.
+
+Stavy posílá radar sám (/events). Polohy osob se čtou, jen když se někdo
+v Home Assistantu dívá na mapu, aby radar neměl zbytečnou práci.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import contextlib
+import json
+import logging
+import math
+import time
+from typing import Any
+
+import aiohttp
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+
+from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, SILENCE_SECONDS
+from .discovery import async_relocate, async_whois
+from .plan import complete, devices, match, revision, seats, title, zone_names
+
+_LOGGER = logging.getLogger(__name__)
+
+COUNT = "sensor/LD6001A - pocet osob"
+SURE = "sensor/LD6001A - pocet osob jiste"
+ORIENTATION = "select/Radar - orientace mapy"
+# otisk výkresu|obsazené zóny|obsazená sezení, nebo otisk|? když radar mlčí
+BUSY = "text_sensor/Obsazena mista"
+SIDES = {"u": "nahoru", "d": "dolu", "l": "vlevo", "r": "vpravo"}
+DRAWN = ("number/Mistnost - ", "number/Zona ", "switch/Zona ", BUSY, ORIENTATION)
+NEEDED = {COUNT, ORIENTATION, *(f"number/Mistnost - {s}" for s in SIDES.values())}
+
+
+def places_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, dict[str, Any]]]:
+    """Která čidla patří kterým kusům nábytku; musí přežít restart."""
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}")
+
+
+class Radar:
+    """Jeden radar Umbrela."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.mac: str = entry.data[CONF_MAC]
+        self.online = False
+        self.version = ""
+        self.states: dict[str, Any] = {}
+        self.plan = ""
+        self.places: dict[str, dict[str, Any]] = {}  # číslo čidla -> kusy, název, pořadí
+        self.drawn = False  # výkres obsahuje čísla kusů
+        self.busy_seats: set[int] | None = None
+        self.busy_zones: set[int] | None = None
+        self._store = places_store(hass, entry.entry_id)
+        self._plan_due = asyncio.Event()
+        self._plan_rev = 0
+        self.zone_names: dict[int, str] = {}
+        self.people: list[list[int]] = []
+        self.map_wrong = False
+        self.people_ok = False
+        self._page = ""
+        self._boot = 0
+        self._ready = asyncio.Event()
+        self._listeners: set[Callable[[], None]] = set()
+        self._viewers: set[Callable[[], None]] = set()
+        self._look = asyncio.Event()
+        self._http = async_get_clientsession(hass)
+        self._lost_since = time.monotonic()
+        self._tasks: list[asyncio.Task[None]] = []
+
+    @property
+    def host(self) -> str:
+        """Adresa radaru, po změně IP hned nová."""
+        return self.entry.data[CONF_HOST]
+
+    # ---- spuštění -------------------------------------------------------
+    async def async_start(self) -> bool:
+        """Ověří, že je na adrese správný radar, a začne poslouchat."""
+        who = await async_whois(self.host)
+        if who is not None and who.mac != self.mac:
+            return False
+        if who is not None:
+            self.version = who.version
+        self.places = await self._store.async_load() or {}
+        if not await self._read_plan():
+            return False
+        for name, job in (("stavy", self._events()), ("vykres", self._plans()), ("osoby", self._dots())):
+            self._tasks.append(self.entry.async_create_background_task(self.hass, job, f"nexys_umbrela {name} {self.host}"))
+        try:
+            async with asyncio.timeout(15):
+                await self._ready.wait()
+        except TimeoutError:
+            self.stop()
+            return False
+        if BUSY not in self.states:
+            await asyncio.sleep(1)  # může přijít o chvilku později
+        if BUSY not in self.states or not self.drawn and complete(self.plan):
+            _LOGGER.warning("%s: čidla sezení a zón potřebují v radaru firmware 0.9.8 nebo novější", self.entry.title)
+        return True
+
+    @callback
+    def stop(self) -> None:
+        """Ukončí spojení."""
+        for task in self._tasks:
+            task.cancel()
+        self._tasks.clear()
+
+    # ---- odběratelé -----------------------------------------------------
+    @callback
+    def listen(self, update: Callable[[], None]) -> Callable[[], None]:
+        """Entity: zavolat při změně stavu."""
+        self._listeners.add(update)
+        return lambda: self._listeners.discard(update)
+
+    @callback
+    def watch(self, update: Callable[[], None]) -> Callable[[], None]:
+        """Mapa: zavolat i při pohybu osob."""
+        self._viewers.add(update)
+        self._look.set()
+
+        @callback
+        def stop() -> None:
+            self._viewers.discard(update)
+            if not self._viewers:
+                self._look.clear()
+
+        return stop
+
+    @callback
+    def _changed(self) -> None:
+        for update in [*self._listeners, *self._viewers]:
+            update()
+
+    @callback
+    def _set_online(self, online: bool) -> None:
+        if online == self.online:
+            return
+        self.online = online
+        if online:
+            self._boot += 1  # po restartu může mít radar novou stránku
+            self._page = ""
+        else:
+            self._lost_since = time.monotonic()
+            self.people, self.people_ok = [], False
+        _LOGGER.info("%s je %s", self.entry.title, "připojený" if online else "nedostupný")
+        self._changed()
+
+    # ---- čtení z radaru -------------------------------------------------
+    async def _get(self, path: str) -> aiohttp.ClientResponse:
+        reply = await self._http.get(f"http://{self.host}{path}", timeout=aiohttp.ClientTimeout(total=6))
+        reply.raise_for_status()
+        return reply
+
+    async def _read_plan(self) -> bool:
+        try:
+            raw = await (await self._get("/umbrela/vykres")).read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.debug("%s: výkres nejde přečíst: %s", self.host, err)
+            return False
+        text = raw.decode("utf-8", "replace")
+        if text != self.plan:
+            self.plan, self._plan_rev = text, revision(raw)
+            if complete(text):
+                self.zone_names = zone_names(text)
+            # Neúplný výkres nic nemaže, čidla zůstanou podle posledního celého
+            now = seats(text)
+            self.drawn = now is not None
+            if now is not None and (places := match(self.places, now)) != self.places:
+                self.places = places
+                await self._store.async_save(places)
+            self._changed()
+        return True
+
+    async def async_page(self) -> str:
+        """Stránka radaru, kterou karta ukazuje."""
+        if not self._page:
+            boot, page = self._boot, await (await self._get("/radar")).text("utf-8", "replace")
+            if boot != self._boot:
+                return page
+            self._page = page
+        return self._page
+
+    async def async_history(self) -> list[list[Any]]:
+        """Příchody a odchody, nejnovější první: čas, číslo osoby, počet potom, co se stalo."""
+        data = await (await self._get("/umbrela/historie")).json(content_type=None)
+        now = time.time()
+        return [[round(now - e[0] / 1000), e[1], e[4], e[5]] for e in data["e"]]
+
+    async def _plans(self) -> None:
+        while True:
+            # Změnu výkresu hlásí radar sám, pravidelné čtení je jen pojistka
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(PLAN_SECONDS):
+                    await self._plan_due.wait()
+            self._plan_due.clear()
+            if self.online:
+                await self._read_plan()
+
+    async def _dots(self) -> None:
+        fails = 0
+        while True:
+            await self._look.wait()
+            try:
+                data = await (await self._get("/umbrela/osoby")).json(content_type=None)
+                ok = data["age"] < 8000
+                people = [list(p) for p in data["p"]] if ok else []
+                wrong, fails = bool(data["off"]), 0
+            except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+                fails += 1
+                if fails < 4:
+                    await asyncio.sleep(PEOPLE_SECONDS)
+                    continue
+                ok, people, wrong = False, [], False
+            if (ok, people, wrong) != (self.people_ok, self.people, self.map_wrong):
+                self.people_ok, self.people, self.map_wrong = ok, people, wrong
+                for update in list(self._viewers):
+                    update()
+            await asyncio.sleep(PEOPLE_SECONDS)
+
+    async def _events(self) -> None:
+        wait = 2
+        while True:
+            try:
+                await self._stream()
+                wait = 2
+            except (aiohttp.ClientError, TimeoutError, OSError, ValueError) as err:
+                _LOGGER.debug("%s: spojení skončilo: %s", self.host, err or type(err).__name__)
+            self._set_online(False)
+            if time.monotonic() - self._lost_since > LOST_SECONDS:
+                self._lost_since = time.monotonic() + 600  # další hledání nejdřív za chvíli
+                await async_relocate(self.hass, self.mac)
+            await asyncio.sleep(wait)
+            wait = min(30, wait * 2)
+
+    async def _stream(self) -> None:
+        limits = aiohttp.ClientTimeout(total=None, connect=8, sock_read=SILENCE_SECONDS)
+        async with self._http.get(f"http://{self.host}/events", timeout=limits) as reply:
+            reply.raise_for_status()
+            event, data = "", []
+            async for raw in reply.content:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line.startswith("event:"):
+                    event = line[6:].strip()
+                elif line.startswith("data:"):
+                    data.append(line[5:].lstrip())
+                elif not line:
+                    if event == "state" and data:
+                        self._take("\n".join(data))
+                    event, data = "", []
+
+    @callback
+    def _take(self, text: str) -> None:
+        if "/Cil " in text[:40]:  # souřadnice cílů chodí pořád a nejsou potřeba
+            return
+        try:
+            state = json.loads(text)
+            key = state["id"]
+        except (ValueError, KeyError, TypeError):
+            return
+        value = state.get("value")
+        if key.startswith("select/"):
+            value = state.get("state", value)
+        changed = key not in self.states or self.states[key] != value
+        self.states[key] = value
+        if changed and key == BUSY:
+            self._take_busy(str(value))
+        if not self.online and NEEDED <= self.states.keys():
+            self._ready.set()
+            self._set_online(True)
+        elif changed and self.online and not key.startswith(("sensor/Uptime", "sensor/WiFi", "sensor/Teplota", "sensor/LD6001A - RX", "sensor/LD6001A - platne")):
+            self._changed()
+
+    @callback
+    def _take_busy(self, text: str) -> None:
+        part = text.split("|")
+        try:
+            if len(part) == 3:
+                self.busy_zones, self.busy_seats = ({int(n) for n in p.split(",") if n} for p in part[1:])
+            else:
+                self.busy_zones = self.busy_seats = None
+            if int(part[0]) != self._plan_rev:
+                self._plan_due.set()
+        except ValueError:
+            self.busy_zones = self.busy_seats = None
+
+    # ---- hodnoty --------------------------------------------------------
+    def number(self, key: str) -> float | None:
+        """Číslo, nebo None, když ho radar nezná."""
+        try:
+            value = float(self.states.get(key))
+        except (TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    def count(self, key: str) -> int | None:
+        """Počet osob."""
+        value = self.number(key)
+        return None if value is None else int(value)
+
+    def zone_on(self, zone: int) -> bool | None:
+        """Je zóna zapnutá? None = radar to ještě neřekl."""
+        value = self.states.get(f"switch/Zona {zone} povolena")
+        return None if value is None else bool(value)
+
+    def zone_name(self, zone: int) -> str:
+        """Název zóny. Když se stejně jmenuje i nábytek, rozliší se."""
+        name = self.zone_names.get(zone) or f"Zóna {zone}"
+        return f"{name} (zóna)" if name.casefold() in {title(p).casefold() for p in self.places.values()} else name
+
+    @callback
+    def refresh(self) -> None:
+        """Změnilo se propojení v nastavení, ukázat hned."""
+        self._changed()
+
+    def scene(self) -> dict[str, Any]:
+        """Vše, co stránka radaru potřebuje k nakreslení místnosti."""
+        chosen, show = self.entry.options.get(CONF_LINKS, {}), self.entry.options.get(CONF_SHOW, {})
+        links = {d.key: chosen[d.key] for d in devices(self.plan) if d.key in chosen} if chosen else {}
+        return {
+            "title": self.entry.title,
+            "online": self.online,
+            "boot": self._boot,
+            "plan": self.plan,
+            "states": {k: v for k, v in self.states.items() if k.startswith(DRAWN)},
+            "links": links,
+            "show": {k: v for k, v in show.items() if k in links},
+            "room": self.entry.options.get(CONF_ROOM, {}),
+        }
+
+    def dots(self) -> dict[str, Any]:
+        """Osoby na mapě."""
+        return {"ok": self.people_ok, "off": self.map_wrong, "p": self.people}

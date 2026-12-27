@@ -1,0 +1,121 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "progress": {
+      "scan": "Searching the home network for Umbrela radars. This takes about 10 seconds."
+    },
+    "step": {
+      "pick": {
+        "title": "Radars found",
+        "description": "Choose a radar. The others will then be offered among discovered devices.",
+        "data": {
+          "radar": "Radar"
+        }
+      },
+      "manual": {
+        "title": "Radar address",
+        "description": "No other radar was found on the network. Enter its IP address.",
+        "data": {
+          "host": "IP address"
+        }
+      },
+      "confirm": {
+        "title": "Add radar",
+        "description": "{name}\n\nIP address: {host}\nMAC address: {mac}",
+        "data": {
+          "name": "Name",
+          "area": "Area"
+        }
+      }
+    },
+    "error": {
+      "not_found": "No Umbrela radar responds at this address."
+    },
+    "abort": {
+      "already_configured": "This radar is already added.",
+      "already_in_progress": "This radar is already being added.",
+      "not_umbrela": "This device is not an Umbrela radar."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Radar settings",
+        "menu_options": {
+          "devices": "Items on the map and their entities",
+          "values": "What to show next to items",
+          "room": "Room values above the map"
+        }
+      },
+      "devices": {
+        "title": "Items on the map and their entities",
+        "description": "Pick an entity for each item in the floor plan. Items left empty are only drawn. Tick which items are offered here on the radar's own page."
+      },
+      "values": {
+        "title": "What to show next to items",
+        "description": "Choose an item. Only items with an entity are listed.",
+        "data": {
+          "piece": "Item"
+        }
+      },
+      "value": {
+        "title": "What to show: {name}",
+        "description": "If you pick nothing, a dimmed light shows its brightness, a heater its target temperature and a sensor its state.",
+        "data": {
+          "what": "From the linked entity",
+          "extra": "Values of other entities"
+        },
+        "data_description": {
+          "extra": "For example the power or remaining time of a washing machine."
+        }
+      },
+      "room": {
+        "title": "Room values above the map",
+        "description": "Only the ones you fill in are shown.",
+        "data": {
+          "temperature": "Temperature",
+          "humidity": "Humidity",
+          "illuminance": "Illuminance (lx)",
+          "carbon_dioxide": "CO₂",
+          "climate": "Thermostat (target temperature)",
+          "other": "Other sensors"
+        }
+      }
+    },
+    "abort": {
+      "no_devices": "There is nothing to link in the floor plan yet. Draw a light on the radar's own page, or tick the Home Assistant box of an item there.",
+      "not_ready": "The radar is not available right now, try again in a moment.",
+      "no_links": "No item has an entity yet."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "people": {
+        "name": "People in the room",
+        "unit_of_measurement": "people"
+      },
+      "people_seen": {
+        "name": "People seen by radar",
+        "unit_of_measurement": "people"
+      }
+    },
+    "binary_sensor": {
+      "occupied": {
+        "name": "Occupied"
+      }
+    }
+  },
+  "selector": {
+    "show": {
+      "options": {
+        "state": "State",
+        "brightness": "Brightness",
+        "target": "Target temperature",
+        "current": "Current temperature",
+        "media_title": "What is playing",
+        "position": "Position (100 % is open)",
+        "none": "Nothing"
+      }
+    }
+  }
+}

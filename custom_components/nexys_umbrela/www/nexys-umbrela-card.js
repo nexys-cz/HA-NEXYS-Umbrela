@@ -1,0 +1,658 @@
+// NEXYS Umbrela: živá mapa místnosti pro Home Assistant
+// Karta ukazuje přímo stránku radaru (/radar) a předává jí data, která integrace z radaru čte,
+// takže mapa je vždy stejná jako na webu radaru a funguje i zvenku. Sama do ní přikresluje jen to,
+// co radar neví: jak svítí světla a jestli hraje televize.
+const ONLY_MAP = "location.search==='?mapa'";
+// Nastavení každé karty; v konfiguraci je jen to, co se od těchto hodnot liší
+const DEFAULTS = {
+  theme: 'auto', background: 'radar', height: 75,
+  heading: true, counts: true, furniture: true, names: true, access: true, zones: 'all', openings: true, grid: true, sizes: true, sensor: true, trails: true, history: true,
+  lights: true, dim: 'light', dim_lux: 100, climate: true,
+};
+const OWN_DOT = [70, 216, 198];
+
+// Běží uvnitř stránky radaru ještě před jejím programem. Stránka je oddělená (sandbox),
+// k přihlášení do Home Assistantu se nedostane a do sítě nemusí: na dotazy odpovídá tahle část.
+function inPage(theme) {
+  let data = null, max = 600, view = {}, have;
+  // Co stránka kreslí, jde po částech vypnout. Když některá část v jiné verzi stránky chybí, nakreslí se vše.
+  const show = () => {
+    document.documentElement.classList.toggle('see-through', view.background === 'ha');
+    document.documentElement.classList.toggle('no-counts', view.counts === false);
+    try { trailToggle.checked = view.trails !== false; } catch (_) { /* beze stop */ }
+  };
+  // ---- Světla a televize. Kde jsou a kam svítí, říká výkres radaru, stav a barvu Home Assistant.
+  let devs = {}, baked = null, spots = '';
+  const still = matchMedia('(prefers-reduced-motion: reduce)'), WHITE = [255, 224, 184];
+  const isTv = it => !it.lk && artOf(it) === 'tv';
+  const isHeat = it => !it.lk && artOf(it) === 'radiator', HOT = [255, 112, 40];
+  const linked = () => view.lights === false ? [] : R().items.filter(i => i.t === 'F' && devs[i.id]);
+  const playing = () => { try { return !still.matches && linked().some(i => isTv(i) && devs[i.id].tv === 'play'); } catch (_) { return false; } };
+  const FADE = [[0, 1], [.2, .8], [.45, .45], [.7, .17], [.88, .04], [1, 0]];
+  const stops = (g, list, tint, much = 1) => { for (const [at, a] of list) g.addColorStop(at, tint(a * much)); return g; };
+  // Kužel s měkkými okraji: kruh, ze kterého zůstane jen výseč. Stačí poloviční rozlišení.
+  const fan = (c, x, y, dir, wide, r, tint) => {
+    const e = document.createElement('canvas'), n = e.width = e.height = Math.max(2, Math.ceil(r)), q = e.getContext('2d'), h = n / 2;
+    q.fillStyle = stops(q.createRadialGradient(h, h, 0, h, h, h), FADE, tint); q.fillRect(0, 0, n, n);
+    const half = Math.min(.5, wide * .62 / (2 * Math.PI)), g = q.createConicGradient(dir + Math.PI, h, h);
+    for (const [at, v] of [[1, 0], [.86, .16], [.7, .55], [.5, .88], [.3, 1]]) g.addColorStop(.5 - half * at, `rgba(0,0,0,${v})`);
+    for (const [at, v] of [[.3, 1], [.5, .88], [.7, .55], [.86, .16], [1, 0]]) g.addColorStop(.5 + half * at, `rgba(0,0,0,${v})`);
+    q.globalCompositeOperation = 'destination-in'; q.fillStyle = g; q.fillRect(0, 0, n, n);
+    c.drawImage(e, x - r, y - r, 2 * r, 2 * r);
+  };
+  const tvView = (it, o, b) => {
+    const back = backOf(it, o, false), k = unit(), m = mid(it), dir = ({ 1: 90, 2: 270, 4: 0, 8: 180 }[back] + (it.a || 0)) * Math.PI / 180;
+    return { back, dir, x: b.x1 + m.x * k, y: b.y1 + m.y * k, half: (back > 2 ? it.h : it.s) * k / 2 };
+  };
+  const shine = (c, it, o, b, tint) => {
+    const k = unit(), m = mid(it), x = b.x1 + m.x * k, y = b.y1 + m.y * k, r = Math.max(1, it.lr * k);
+    if (isTv(it)) {
+      const t = tvView(it, o, b), d = t.half / Math.tan(.6);   // paprsky vycházejí z celé šířky obrazovky
+      c.save(); c.translate(t.x, t.y); c.rotate(t.dir); c.beginPath(); c.rect(0, -9999, 9999, 19998); c.clip();
+      fan(c, -d, 0, 0, 1.2, d + Math.max(t.half * 3.2, 120 * k), tint); c.restore();
+    } else if (it.lk === 1) {
+      const far = Math.max(...[[b.x1, b.y1], [b.x2, b.y1], [b.x1, b.y2], [b.x2, b.y2]].map(p => Math.hypot(p[0] - x, p[1] - y)));
+      c.fillStyle = stops(c.createRadialGradient(x, y, 0, x, y, far), [[0, 1], [.12, .9], [.45, .68], [1, .45]], tint);
+      c.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+    } else if (it.lk === 3 && it.lw < 360) fan(c, x, y, lightDir(it) * Math.PI / 180, it.lw * Math.PI / 180, r, tint);
+    else if (it.lk === 4) {
+      const L = Math.max(it.s, it.h) * k / 2, both = [...FADE].reverse().map(([at, a]) => [.5 - at / 2, a]).concat(FADE.map(([at, a]) => [.5 + at / 2, a]));
+      c.save(); c.translate(x, y); c.rotate((lightDir(it) - 90) * Math.PI / 180);
+      c.fillStyle = stops(c.createLinearGradient(0, -r, 0, r), both, tint); c.fillRect(-L, -r, 2 * L, 2 * r);
+      for (const e of [-1, 1]) {
+        c.fillStyle = stops(c.createRadialGradient(e * L, 0, 0, e * L, 0, r), FADE, tint);
+        c.beginPath(); c.arc(e * L, 0, r, e > 0 ? -Math.PI / 2 : Math.PI / 2, e > 0 ? Math.PI / 2 : Math.PI * 1.5); c.closePath(); c.fill();
+      }
+      c.restore();
+    } else { c.fillStyle = stops(c.createRadialGradient(x, y, 0, x, y, r), FADE, tint); c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill(); }
+  };
+  // Propojená okna: čidlo otevření má číslo okna, žaluzie totéž číslo s písmenem c
+  const wins = () => view.lights === false || view.openings === false ? [] : R().items.filter(i => i.t === 'O' && i.id && (devs[i.id] || devs[i.id + 'c']));
+  const windows = () => {
+    for (const it of wins()) {
+      const g = openingPx(it), size = Math.hypot(g.x2 - g.x1, g.y2 - g.y1), ux = (g.x2 - g.x1) / size, uy = (g.y2 - g.y1) / size, sash = devs[it.id], blind = devs[it.id + 'c'];
+      const at = (d, n) => [g.x1 + ux * d + g.nx * n, g.y1 + uy * d + g.ny * n];
+      if (blind && blind.pos !== null) {
+        // Lišta podél okna, vyplněná podle toho, jak moc jsou žaluzie stažené. Pootočené lamely mají mezery.
+        const down = (size - 4) * (1 - blind.pos / 100);
+        line(...at(1, 10), ...at(size - 1, 10), '#8fa9c1', 9); line(...at(2, 10), ...at(size - 2, 10), '#13243a', 6.6);
+        if (down > 1) {
+          if (blind.tilt > 10) for (let d = 4; d < down + 2; d += 5) line(...at(d - 1.5, 7), ...at(d + 1.5, 13), '#c5d6e6', 1.8);
+          else line(...at(2, 10), ...at(2 + down, 10), '#c5d6e6', 5);
+        }
+      }
+      if (sash?.on) {
+        const leaf = (from, dir, long) => line(...at(from, 0), ...at(from + dir * long * .82, long * .57), '#f59e0b', 3.5);
+        ctx.lineCap = 'round';
+        if (it.s >= 100) { leaf(0, 1, size / 2); leaf(size, -1, size / 2); } else leaf(0, 1, size);
+        ctx.lineCap = 'butt';
+      }
+    }
+  };
+  // Stín a barvy se počítají jen při změně, jinak se do mapy pouze kopírují
+  const bake = (o, b) => {
+    const list = linked(), light = document.documentElement.dataset.theme === 'light', dpr = window.devicePixelRatio || 1, w = Math.round(canvas.width / dpr), h = Math.round(canvas.height / dpr);
+    const key = JSON.stringify([w, h, b, light, view.dim, view.lights, list.map(i => [i, devs[i.id]])]);
+    if (baked?.key === key) return baked;
+    const layer = () => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); const x = c.getContext('2d'); x.beginPath(); x.rect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); x.clip(); return [c, x]; };
+    const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : .4 + .6 * devs[i.id].level;
+    baked = { key, list, colour: null, shade: null };
+    // Číslo = tma podle luxů. Jinak jen podle hlavního světla, pásek nebo lampa sami místnost neosvítí.
+    const dark = typeof view.dim === 'number' ? view.dim : view.dim !== false && list.some(i => i.lk === 1) ? 1 : 0;
+    if (dark > 0) {
+      const [c, x] = layer(); baked.shade = c;
+      x.fillStyle = light ? `rgba(24,24,28,${.15 * dark})` : `rgba(0,0,0,${.24 * dark})`; x.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+      x.globalCompositeOperation = 'destination-out';
+      for (const i of on) shine(x, i, o, b, a => `rgba(0,0,0,${(a * strength(i)).toFixed(3)})`);
+    }
+    if (on.some(i => i.lk) || hot.length) {
+      const [c, x] = layer(); baked.colour = c;
+      x.globalCompositeOperation = 'lighter';
+      for (const i of hot) shine(x, { ...i, lk: 4, lr: 55 }, o, b, a => `rgba(${HOT},${(a * (light ? .55 : .5)).toFixed(3)})`);
+      for (const i of on) if (i.lk) shine(x, i, o, b, a => `rgba(${devs[i.id].rgb || WHITE},${(a * strength(i) * (light ? .5 : .42) * (i.lk === 1 ? .55 : 1)).toFixed(3)})`);
+    }
+    return baked;
+  };
+  const put = (c, alpha = 1) => { if (!c) return; ctx.save(); ctx.globalAlpha = alpha; ctx.drawImage(c, 0, 0); ctx.restore(); };
+  const under = (o, b) => put(bake(o, b).colour);
+  const over = (o, b) => {
+    const { shade, colour, list } = bake(o, b), k = unit(), t = performance.now() / 1000;
+    put(shade); put(colour, .5);
+    for (const it of list) {
+      const d = devs[it.id], m = mid(it), x = b.x1 + m.x * k, y = b.y1 + m.y * k;
+      if (isTv(it)) {
+        const v = tvView(it, o, b), run = d.tv === 'play' && !still.matches;
+        const colourAt = n => { const q = run ? t : 0; return [95 + 75 * Math.sin(q * .53 + n * 1.9), 145 + 65 * Math.sin(q * .37 + n * 2.7 + 1), 222 + 33 * Math.sin(q * .71 + n)].map(Math.round); };
+        if (d.on) shine(ctx, it, o, b, a => `rgba(${colourAt(0)},${(a * (run ? .62 + .1 * Math.sin(t * 1.3) : .4)).toFixed(3)})`);
+        facing(it, v.back, (W, H) => {
+          const thick = Math.max(4.5, 7 * k), top = kindOf(it) ? Math.max(0, H / 2 - thick / 2) : 0;
+          ctx.fillStyle = 'rgb(9,13,20)'; ctx.fillRect(0, top, W, thick);
+          if (!d.on) return;
+          const g = ctx.createLinearGradient(0, 0, W, 0);
+          for (let n = 0; n < 5; n++) g.addColorStop(n / 4, `rgb(${colourAt(n)})`);
+          ctx.fillStyle = g; ctx.fillRect(1.5, top + 1, W - 3, thick);
+        });
+      } else if (isHeat(it)) {
+        // Kreslí se znovu i studené, protože bývá schované pod gaučem nebo stolem
+        ctx.save(); ctx.translate(x, y); ctx.rotate((it.a || 0) * Math.PI / 180);
+        const W = it.s * k, H = it.h * k, wide = W >= H, edge = d.on ? `rgb(${HOT})` : '#8fa9c1';
+        ctx.beginPath(); ctx.roundRect(-W / 2, -H / 2, W, H, 3); ctx.fillStyle = d.on ? `rgba(${HOT},.5)` : '#0b172799'; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = d.on ? 2 : 1.4; ctx.stroke();
+        for (let n = 7, L = wide ? W : H; n < L - 4; n += 7) wide ? line(n - W / 2, -H * .32, n - W / 2, H * .32, edge, 1) : line(-W * .32, n - H / 2, W * .32, n - H / 2, edge, 1);
+        ctx.restore();
+      } else if (it.lk && d.on) {
+        const c = `rgb(${d.rgb || WHITE})`;
+        if (it.lk === 4) {
+          const v = rot(Math.max(it.s, it.h) * k / 2 - 2, 0, lightDir(it) - 90);
+          ctx.lineCap = 'round'; line(x - v.x, y - v.y, x + v.x, y + v.y, c, 6); line(x - v.x, y - v.y, x + v.x, y + v.y, 'rgb(255,255,255)', 2); ctx.lineCap = 'butt';
+        } else {
+          if (typeof lampBadge === 'function') {
+            const [r, g, bl] = d.rgb || WHITE;
+            lampBadge(it, x, y, c, 'rgb(255,255,255)', r * .3 + g * .59 + bl * .11 > 110 ? 'rgb(48,36,16)' : 'rgb(255,255,255)');
+            continue;
+          }
+          const r = Math.max(5, Math.min(it.s, it.h) * k * .28);
+          ctx.beginPath(); ctx.ellipse(x, y, r, r, 0, 0, 2 * Math.PI); ctx.fillStyle = 'rgb(255,255,255)'; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = Math.max(2.5, r * .45); ctx.stroke();
+        }
+      }
+    }
+    // Hodnoty až nakonec, ať je nepřekryje jiný kus. Drží se uvnitř místnosti.
+    const plate = (label, x, y) => {
+      ctx.save(); ctx.font = '700 11px system-ui,sans-serif';
+      const half = Math.min(ctx.measureText(label).width / 2 + 5, (b.x2 - b.x1) / 2);
+      x = Math.max(b.x1 + half, Math.min(b.x2 - half, x));
+      ctx.beginPath(); ctx.roundRect(x - half, y - 8, 2 * half, 16, 5); ctx.fillStyle = '#0b1727cc'; ctx.fill(); ctx.restore();
+      text(label, x, y, '#ecf4ff', 11);
+    };
+    const holes = wins();
+    for (const it of holes) {
+      const g = openingPx(it), label = [devs[it.id], devs[it.id + 'c']].filter(d => d?.label && !(d.auto && view.names === false)).map(d => d.label).join(' · ');
+      if (label) plate(label, (g.x1 + g.x2) / 2 + g.nx * 26, (g.y1 + g.y2) / 2 + g.ny * 26);
+    }
+    for (const it of list) {
+      const d = devs[it.id];
+      if (!d.label || (d.auto && (it.lk === 4 || view.names === false))) continue;
+      const q = boxOf([it]), low = b.y1 + (q.y + q.h) * k + 9, y = low < b.y2 - 8 ? low : b.y1 + q.y * k - 9;
+      plate(d.label, b.x1 + (q.x + q.s / 2) * k, y);
+    }
+    // Kam jde klepnout; tlačítka má karta, stránka sama nic neovládá
+    const at = canvas.getBoundingClientRect(), now = list.map(it => { const q = boxOf([it]); return [it.id, Math.round(at.left + b.x1 + q.x * k), Math.round(at.top + b.y1 + q.y * k), Math.round(q.s * k), Math.round(q.h * k), !!(it.lk || isTv(it))]; });
+    for (const it of holes) {
+      const g = openingPx(it), x = Math.min(g.x1, g.x2, g.x1 + g.nx * 16), y = Math.min(g.y1, g.y2, g.y1 + g.ny * 16);
+      now.push([devs[it.id + 'c'] ? it.id + 'c' : it.id, Math.round(at.left + x), Math.round(at.top + y), Math.round(Math.abs(g.x2 - g.x1) || 16), Math.round(Math.abs(g.y2 - g.y1) || 16), false]);
+    }
+    const seen = JSON.stringify(now);
+    if (seen !== spots) { spots = seen; send({ spots: now }); }
+  };
+  const parts = () => {
+    let mute = '', radar = false;
+    const wrap = (name, make) => { try { if (typeof window[name] === 'function') window[name] = make(window[name]); } catch (_) { /* zůstane, jak je */ } };
+    const during = (name, off, what, after) => wrap(name, draw => (...a) => { mute = off() ? what : ''; try { draw(...a); } finally { mute = ''; after?.(); } });
+    wrap('text', draw => (...a) => { if (mute !== 'text') draw(...a); });
+    wrap('line', draw => (...a) => { if (mute !== 'line' && !(radar && view.sensor === false)) draw(...a); });
+    wrap('drawWalls', draw => (...a) => { draw(...a); try { windows(); } catch (_) { /* jen okna bez stavu */ } });
+    during('drawFloor', () => view.grid === false, 'line');
+    during('drawPlan', () => view.names === false, 'text');
+    // Hned po stěnách kreslí stránka značku radaru a potom osoby
+    during('drawWalls', () => view.sizes === false, 'text', () => { radar = true; });
+    wrap('drawPerson', draw => (...a) => { radar = false; draw(...a); });
+    wrap('drawFloor', draw => (...a) => { radar = false; draw(...a); });
+    wrap('drawPlan', draw => (...a) => { if (view.furniture !== false) draw(...a); });
+    wrap('drawAccess', draw => (...a) => { if (view.access !== false) draw(...a); });
+    wrap('drawOpening', draw => (...a) => { if (view.openings !== false) draw(...a); });
+    wrap('drawZone', draw => (z, i) => { if (view.zones !== 'none' && (view.zones !== 'on' || z.enabled)) draw(z, i); });
+    wrap('drawFloor', draw => (o, b) => { draw(o, b); try { under(o, b); } catch (_) { /* bez svícení */ } });
+    wrap('planLayer', draw => (o, b) => { draw(o, b); try { over(o, b); } catch (_) { /* bez svícení */ } });
+    try {
+      const { arc, fillRect } = ctx;
+      ctx.arc = function (x, y, size, ...a) { if (!(radar && view.sensor === false && size === 7)) arc.call(this, x, y, size, ...a); };
+      ctx.fillRect = function (x, y, w, h) {
+        if (view.background === 'ha' && !x && !y) this.clearRect(x, y, w, h); else fillRect.call(this, x, y, w, h);
+      };
+    } catch (_) { /* značka i pozadí zůstanou */ }
+  };
+  const first = new Promise(done => { have = done; }), send = m => parent.postMessage({ umbrela: true, ...m }, '*');
+  const state = (id, v) => ({ id, value: v, state: v === true ? 'ON' : v === false ? 'OFF' : String(v) });
+  Object.defineProperty(window, 'localStorage', { value: { umbrelaTheme: theme }, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { get: () => max, configurable: true });
+  // Hrající televize se překresluje 9× za sekundu. Karta bývá chvíli bez šířky (otevírané okno, skrytá záložka) a kreslení by se na tom zastavilo
+  // Kreslí se úsporně: 30× za sekundu, když se někdo hýbe, v klidu jen 2× (stopy pomalu mizí)
+  let drawn = 0;
+  const moving = () => { try { return [...people.values()].some(p => Math.hypot(p.tx - p.x, p.ty - p.y) > .01); } catch (_) { return true; } };
+  const frame = window.requestAnimationFrame.bind(window), next = work => frame(time => {
+    if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (playing() ? 110 : 500) && !moving())) return void next(work);
+    drawn = time;
+    try { work(time); } catch (_) { next(work); }
+  });
+  window.requestAnimationFrame = next;
+  // Barva osob a stop; stránka ji má pro tmavý a světlý vzhled
+  for (const name of ['fillStyle', 'strokeStyle']) {
+    const own = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, name);
+    Object.defineProperty(CanvasRenderingContext2D.prototype, name, { ...own, set(c) { own.set.call(this, view.dot && typeof c === 'string' && /^#(46d8c6|0d9488)/.test(c) ? view.dot + c.slice(7) : c); } });
+  }
+  window.fetch = async (url, options) => {
+    await first;
+    const path = decodeURIComponent(String(url)).replace(/^\//, ''), json = v => new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } });
+    if (options?.method && options.method !== 'GET') return new Response('', { status: 405 });
+    if (path === 'umbrela/osoby') return json({ age: data.scene.online && data.people.ok ? 0 : 1e9, off: data.people.off ? 1 : 0, p: data.people.p });
+    if (path === 'umbrela/vykres') return new Response(data.scene.plan);
+    return path in data.scene.states ? json(state(path, data.scene.states[path])) : new Response('', { status: 404 });
+  };
+  addEventListener('message', e => {
+    if (e.source !== parent || !e.data?.umbrela) return;
+    const old = data, now = e.data;
+    max = now.max;
+    data = now;
+    have();
+    try { if (look !== now.theme) { look = now.theme; setLook(); } } catch (_) { /* starší stránka bez vzhledů */ }
+    view = now.view;
+    devs = now.devices || {};
+    show();
+    drawn = 0;   // změna je vidět hned
+    if (!old) return;
+    if (old.scene.plan !== now.scene.plan) readPlan();
+    for (const [id, v] of Object.entries(now.scene.states)) if (old.scene.states[id] !== v) ingest(state(id, v));
+  });
+  addEventListener('DOMContentLoaded', () => {
+    parts();
+    const main = document.querySelector('main');
+    new ResizeObserver(() => send({ height: Math.ceil(main.getBoundingClientRect().height) })).observe(main);
+    send({ hello: true });
+  });
+}
+
+class NexysUmbrelaCard extends HTMLElement {
+  setConfig(config) {
+    const same = this._config && this.shadowRoot && this._config.radar === config?.radar;
+    this._config = config || {};
+    if (same) return void this._apply();   // stejný radar: mapa běží dál, jen se změní vzhled
+    this._stop();
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    this.shadowRoot.innerHTML = `<style>
+      ha-card{--bg:#111214;--fg:#f1f2f4;--soft:#a3a6ad;--warn:#ffb199;--edge:#9a9da5;display:block;overflow:hidden;background:var(--bg);color:var(--fg);padding:10px 12px 12px;box-sizing:border-box}
+      ha-card.light{--bg:#eeeeef;--fg:#1b1c1f;--soft:#5f6268;--warn:#b3401a;--edge:#7d8087}
+      ha-card.plain{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);--fg:var(--primary-text-color)}
+      .title{font-weight:600;font-size:15px;text-align:center}.title:empty{display:none}
+      .note{color:var(--warn);font-size:13px;text-align:center;padding:4px 0}.note:empty{display:none}
+      iframe{display:block;width:100%;height:320px;border:0;pointer-events:none;background:transparent}
+      .map{position:relative}.map button{position:absolute;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
+      .map button:hover{background:color-mix(in srgb,var(--fg) 9%,transparent)}.map button:focus-visible,.room button:focus-visible{outline:2px solid var(--fg);outline-offset:1px}
+      .room{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 6px;padding:4px 0}.room:empty{display:none}
+      .room button{display:flex;align-items:center;gap:5px;font:inherit;font-size:14px;color:var(--fg);background:none;border:0;border-radius:8px;padding:4px 6px;cursor:pointer;font-variant-numeric:tabular-nums}
+      .room .target{margin-left:-14px}
+      .room ha-icon{--mdc-icon-size:18px;color:var(--soft)}
+      details{margin-top:8px;border-top:1px solid color-mix(in srgb,var(--edge) 35%,transparent);font-size:13px}
+      details[hidden]{display:none}summary{cursor:pointer;padding:9px 2px;font-weight:600}
+      .list{max-height:260px;overflow:auto}.list div{display:flex;gap:10px;padding:5px 2px;border-top:1px solid color-mix(in srgb,var(--edge) 22%,transparent)}
+      .list time{color:var(--soft);font-variant-numeric:tabular-nums}.list span{flex:1}.list .off{color:var(--soft)}
+    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="map"></div>
+      <details><summary>Historie příchodů a odchodů</summary><div class="list"></div></details></ha-card>`;
+    this._frame = null;
+    this._html = '';
+    this.shadowRoot.querySelector('details').addEventListener('toggle', () => this._history());
+    this._apply();
+    if (this.isConnected) this._start();
+  }
+  set hass(hass) {
+    // Po výpadku Home Assistanta je spojení nové, odběr se musí založit znovu
+    const fresh = !this._hass || this._hass.connection !== hass.connection, old = this._hass?.states;
+    this._hass = hass;
+    if (this._config) this._look();
+    // Home Assistant volá tohle při každé změně čehokoli; zajímají nás jen propojené entity
+    if (this._scene && this._entities().some(e => old?.[e] !== hass.states[e])) { this._room(); this._send(); }
+    if (fresh && this._config && this.isConnected) this._start();
+  }
+  connectedCallback() {
+    this._hear ??= e => this._message(e);
+    window.addEventListener('message', this._hear);
+    this._size ??= () => this._send();
+    window.addEventListener('resize', this._size);
+    if (this._hass && this._config) this._start();
+  }
+  disconnectedCallback() {
+    window.removeEventListener('message', this._hear);
+    window.removeEventListener('resize', this._size);
+    this._stop();
+  }
+
+  _get(name) { return this._config[name] ?? DEFAULTS[name]; }
+  _apply() {
+    this.shadowRoot.querySelector('details').hidden = !this._get('history');
+    this._heading();
+    this._look();
+    this._room();
+    this._send();
+    this._history();
+  }
+  _heading() {
+    this.shadowRoot.querySelector('.title').textContent = this._get('heading') ? this._config.title ?? this._scene?.title ?? '' : '';
+  }
+  // Vzhled: podle Home Assistanta, nebo pevně světlý či tmavý
+  _look() {
+    const mode = this._get('theme'), theme = mode === 'auto' ? (this._hass?.themes?.darkMode ? 'dark' : 'light') : mode, box = this.shadowRoot.querySelector('ha-card');
+    box.classList.toggle('light', theme === 'light');
+    box.classList.toggle('plain', this._get('background') === 'ha');
+    if (this._frame) this._frame.style.colorScheme = theme;
+    if (theme === this._theme) return;
+    this._theme = theme;
+    this._send();
+  }
+  _entities() {
+    const { other = [], ...room } = this._scene?.room || {};
+    return [...Object.values(this._scene?.links || {}), ...Object.values(this._scene?.show || {}).flatMap(s => s.extra || []), ...Object.values(room), ...other];
+  }
+  _value(s) { return !s || ['unavailable', 'unknown'].includes(s.state) ? '–' : this._hass.formatEntityState?.(s) ?? `${s.state} ${s.attributes.unit_of_measurement || ''}`.trim(); }
+  _attribute(s, name) {
+    const v = s.attributes[name];
+    if (v === null || v === undefined || v === '') return '';
+    return this._hass.formatEntityAttributeValue?.(s, name) ?? (typeof v === 'number' ? `${v} °C` : String(v));
+  }
+  // Text u kusu na mapě. Bez vlastního výběru jen to nejdůležitější podle druhu entity.
+  _label(entity, show, s, level, on) {
+    const domain = entity.split('.')[0], extra = (show?.extra || []).map(e => this._value(this._hass.states[e]));
+    const what = show?.what || [{ light: 'brightness', climate: 'target', water_heater: 'target', media_player: 'none', switch: 'none', input_boolean: 'none', remote: 'none', cover: 'position' }[domain] || (['window', 'door', 'opening'].includes(s.attributes.device_class) ? 'none' : 'state')];
+    const one = {
+      state: () => this._value(s),
+      brightness: () => on && (show?.what || level < .995) ? `${Math.max(1, Math.round(level * 100))} %` : '',
+      target: () => s.state === 'off' ? '' : this._attribute(s, 'temperature'),
+      current: () => this._attribute(s, 'current_temperature'),
+      position: () => { const p = s.attributes.current_position; return Number.isFinite(p) && (show?.what || (p > 0 && p < 100)) ? `${p} %` : ''; },
+      media_title: () => on ? this._attribute(s, 'media_title') : '',
+    };
+    const text = [...(what.includes('none') ? [] : what.map(w => one[w]?.() || '')), ...extra].filter(Boolean).join(' · ');
+    return text.length > 42 ? text.slice(0, 41) + '…' : text;
+  }
+  // Zapnuto, hraje, topí
+  _active(entity, s) {
+    const domain = entity.split('.')[0], a = s.attributes;
+    if (['unavailable', 'unknown'].includes(s.state)) return false;
+    if (domain === 'media_player') return !['off', 'standby'].includes(s.state);
+    if (domain === 'climate' && a.hvac_action) return ['heating', 'preheating'].includes(a.hvac_action);
+    if (domain === 'climate') return ['heat', 'heat_cool', 'auto'].includes(s.state) && a.current_temperature < a.temperature;
+    if (domain === 'water_heater') return s.state !== 'off' && a.current_temperature < a.temperature;
+    if (domain === 'cover') return s.state !== 'closed';
+    if (domain === 'sensor' && ['open', 'opened', 'tilted', 'on'].includes(s.state.toLowerCase())) return true;
+    if (domain === 'sensor') return a.unit_of_measurement === '%' && Number(s.state) > 0;   // otevření ventilu
+    return s.state === 'on';
+  }
+  // Stav propojených kusů pro mapu
+  _devices() {
+    const out = {};
+    for (const [id, entity] of Object.entries(this._scene.links || {})) {
+      const s = this._hass?.states[entity];
+      if (!s) continue;
+      const on = this._active(entity, s), { brightness, rgb_color: rgb } = s.attributes, show = this._scene.show?.[id];
+      const level = on && brightness > 0 ? brightness / 255 : 1;
+      out[id] = { on, level, tv: entity.startsWith('media_player.') && ['paused', 'idle'].includes(s.state) ? 'still' : 'play', label: this._label(entity, show, s, level, on), auto: !show };
+      if (entity.startsWith('cover.')) {
+        const { current_position: p, current_tilt_position: t } = s.attributes;
+        out[id].pos = ['unavailable', 'unknown'].includes(s.state) ? null : Number.isFinite(p) ? p : on ? 100 : 0;
+        out[id].tilt = Number.isFinite(t) ? t : 0;
+      }
+      if (on && Array.isArray(rgb) && rgb.length === 3) out[id].rgb = rgb.map(v => Math.round(Number(v) || 0));
+    }
+    return out;
+  }
+  _more(entityId) { this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true })); }
+  // Hodnoty místnosti nad mapou, jen informace
+  _room() {
+    const box = this.shadowRoot.querySelector('.room'), { other = [], ...main } = this._scene?.room || {};
+    const ICON = { temperature: 'mdi:thermometer', humidity: 'mdi:water-percent', illuminance: 'mdi:brightness-5', carbon_dioxide: 'mdi:molecule-co2' };
+    const rows = this._get('climate') ? [...Object.keys(ICON).filter(k => main[k]).map(k => [main[k], ICON[k], '']), ...other.map(e => [e, null, 'name'])] : [];
+    // Nastavená teplota hned za naměřenou: 22,4 °C → 23 °C
+    if (main.climate && this._get('climate')) rows.splice(main.temperature ? 1 : 0, 0, [main.climate, main.temperature ? '' : ICON.temperature, main.temperature ? 'target' : 'both']);
+    const key = JSON.stringify(rows);
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren(...rows.map(([entity, icon, kind]) => {
+        const b = document.createElement('button'), i = document.createElement('ha-icon');
+        b.type = 'button';
+        i.icon = icon || this._hass?.states[entity]?.attributes.icon || 'mdi:gauge';
+        if (icon !== '') b.append(i);
+        b.append(document.createElement('span'));
+        if (kind === 'target') b.className = 'target';
+        b.addEventListener('click', () => this._more(entity));
+        return b;
+      }));
+    }
+    rows.forEach(([entity, , kind], n) => {
+      const s = this._hass?.states[entity], b = box.children[n], name = s?.attributes.friendly_name || entity;
+      let value = this._value(s);
+      if (s && (kind === 'target' || kind === 'both') && value !== '–') {
+        const now = kind === 'both' ? this._attribute(s, 'current_temperature') : '', want = (s.state !== 'off' && this._attribute(s, 'temperature')) || value;
+        value = `${now}${now ? ' ' : ''}→ ${want}`;
+      }
+      b.lastChild.textContent = kind === 'name' ? `${name}: ${value}` : value;
+      b.title = name;
+      b.setAttribute('aria-label', `${name}: ${value}`);
+    });
+  }
+  // Klepnutí přepne světlo nebo televizi, podržení a ostatní kusy otevřou podrobnosti
+  _spots(list = this._places || []) {
+    this._places = list;
+    const map = this.shadowRoot.querySelector('.map'), links = this._scene?.links || {}, have = new Map([...map.querySelectorAll('button')].map(b => [b.dataset.id, b]));
+    // Větší dole, aby malé světlo nad televizí šlo trefit
+    for (const [n, [id, x, y, w, h, tap]] of [...list].sort((a, b) => b[3] * b[4] - a[3] * a[4]).entries()) {
+      const entity = links[id], s = this._hass?.states[entity];
+      if (!s) continue;
+      let b = have.get(String(id));
+      have.delete(String(id));
+      if (!b) {
+        b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.id = id;
+        let timer, held = false;
+        const details = () => { clearTimeout(timer); if (!held) { held = true; this._more(b.dataset.entity); } };
+        b.addEventListener('pointerdown', e => { held = false; clearTimeout(timer); if (!e.button) timer = setTimeout(details, 500); });
+        for (const n of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(n, () => clearTimeout(timer));
+        b.addEventListener('contextmenu', e => { e.preventDefault(); details(); });
+        b.addEventListener('click', () => { if (held) held = false; else if (b.dataset.tap) this._toggle(b.dataset.entity); else this._more(b.dataset.entity); });
+        map.append(b);
+      }
+      const W = Math.max(36, w), H = Math.max(36, h), on = this._devices()[id]?.on;
+      Object.assign(b.style, { left: `${x + (w - W) / 2}px`, top: `${y + (h - H) / 2}px`, width: `${W}px`, height: `${H}px`, zIndex: n + 1 });
+      b.dataset.entity = entity;
+      b.title = s.attributes.friendly_name || entity;
+      b.setAttribute('aria-label', b.title);
+      // Přepínají se jen světla a televize. Topení, pračka nebo žaluzie by se tak spustily či vypnuly omylem.
+      b.dataset.tap = tap ? '1' : '';
+      if (tap) b.setAttribute('aria-pressed', String(!!on)); else b.removeAttribute('aria-pressed');
+    }
+    for (const b of have.values()) b.remove();
+  }
+  _toggle(entity) {
+    const s = this._hass?.states[entity], domain = entity.split('.')[0];
+    // Televize, která neumí zapnout i vypnout, jen ukáže podrobnosti
+    const can = domain !== 'media_player' || ((s?.attributes.supported_features || 0) & 384) === 384;
+    if (!s || !can || ['unavailable', 'unknown'].includes(s.state)) return void this._more(entity);
+    this._hass.callService('homeassistant', 'toggle', { entity_id: entity });
+  }
+  async _history() {
+    clearTimeout(this._later);
+    const box = this.shadowRoot.querySelector('details'), list = box.querySelector('.list'), run = this._run;
+    if (!box.open || box.hidden || !this._radar || !this.isConnected) return;
+    const row = (...parts) => { const d = document.createElement('div'); d.append(...parts); return d; };
+    const cell = (tag, text) => { const c = document.createElement(tag); c.textContent = text; return c; };
+    try {
+      const rows = await this._hass.callWS({ type: 'nexys_umbrela/history', radar: this._radar });
+      if (run !== this._run) return;
+      const today = new Date().toDateString();
+      list.replaceChildren(...rows.map(([at, num, count, why]) => {
+        const t = new Date(at * 1000), day = t.toDateString() === today ? '' : t.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' ';
+        const r = row(cell('time', day + t.toLocaleTimeString('cs-CZ')), cell('span', why), cell('b', count));
+        r.lastChild.title = 'Počet osob potom';
+        if (num < 0) r.className = 'off';
+        return r;
+      }));
+      if (!rows.length) list.replaceChildren(row(cell('span', 'Zatím žádný příchod ani odchod.')));
+    } catch (_) {
+      if (run !== this._run) return;
+      list.replaceChildren(row(cell('span', 'Historii se nepodařilo načíst.')));
+    }
+    this._later = setTimeout(() => this._history(), 5000);
+  }
+  // Stránka radaru v odděleném rámu
+  _show(html) {
+    if (html === this._html && this._frame) return;
+    this._html = html;
+    this._frame?.remove();
+    this._frame = null;
+    if (!html.includes(ONLY_MAP) || !html.includes('<head>')) return void this._note('Radar má starší program, který mapu do Home Assistantu neumí. Nahraj do něj novější.');
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.title = 'Mapa místnosti s polohou osob';
+    frame.srcdoc = html.replace(ONLY_MAP, 'true').replace('<head>', () => `<head><script>(${inPage})(${JSON.stringify(this._theme)})</script><style>body.only main>:not(.layout),.no-counts .summary{display:none!important}.see-through body.only,.see-through .panel{background:none!important}</style>`);
+    frame.style.colorScheme = this._theme;
+    this._frame = frame;
+    this.shadowRoot.querySelector('.map').append(frame);
+  }
+  _message(e) {
+    if (!this._frame || e.source !== this._frame.contentWindow || !e.data?.umbrela) return;
+    if (e.data.hello) this._send();
+    if (Array.isArray(e.data.spots)) this._spots(e.data.spots);
+    if (e.data.height > 0) this._frame.style.height = Math.min(4000, Number(e.data.height)) + 'px';
+  }
+  // Tmavnutí mapy: false = nikdy, true = podle stropního světla, 0 až 1 = podle luxů.
+  // Oko vnímá světlo po násobcích, proto logaritmus: plná tma je při padesátině zvolené hranice.
+  _dim() {
+    const mode = this._get('dim');
+    if (mode === false || mode === 'off') return false;
+    if (mode !== 'lux') return true;
+    const s = this._hass?.states[this._scene?.room?.illuminance], lux = s && s.state !== '' ? Number(s.state) : NaN;
+    if (!Number.isFinite(lux)) return true;   // čidlo chybí nebo mlčí
+    const full = Math.max(1, Number(this._get('dim_lux')) || DEFAULTS.dim_lux);
+    return Math.round(10 * Math.min(1, Math.max(0, Math.log(full / Math.max(lux, .001)) / Math.log(50)))) / 10;
+  }
+  _send() {
+    if (!this._frame?.contentWindow || !this._scene || !this._people) return;
+    const view = {}, dot = this._config.dot, height = Math.min(100, Math.max(20, Number(this._get('height')) || DEFAULTS.height));
+    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights']) view[k] = this._get(k);
+    view.dim = this._dim();
+    this._spots();
+    if (Array.isArray(dot) && dot.length === 3) view.dot = '#' + dot.map(v => Math.min(255, Math.max(0, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
+    this._frame.contentWindow.postMessage({ umbrela: true, scene: this._scene, people: this._people, devices: this._devices(), theme: this._theme, view, max: Math.round(window.innerHeight * height / 100) }, '*');
+  }
+  _stop() {
+    this._run = (this._run || 0) + 1;
+    clearTimeout(this._retry);
+    clearTimeout(this._later);
+    if (this._unsub) { const u = this._unsub; this._unsub = null; Promise.resolve(u()).catch(() => {}); }
+  }
+  async _start() {
+    this._stop();
+    if (!this._hass) return;
+    const run = this._run, again = text => {
+      if (run !== this._run) return;
+      this._stop();
+      // Mapa zůstane, jen bez osob
+      if (this._scene) { this._scene = { ...this._scene, online: false }; this._send(); }
+      this._note(text);
+      this._retry = setTimeout(() => this._start(), 5000);
+    };
+    try {
+      let radar = this._config.radar;
+      const list = await this._hass.callWS({ type: 'nexys_umbrela/list' });
+      if (run !== this._run) return;
+      if (!radar) radar = list[0]?.id;
+      if (!radar) return again('V Home Assistantu zatím není přidaný žádný radar Umbrela.');
+      if (!list.some(r => r.id === radar)) return again('Tento radar už v Home Assistantu není. Vyber v nastavení karty jiný.');
+      let boot;
+      const page = async () => {
+        try {
+          const html = await this._hass.callWS({ type: 'nexys_umbrela/page', radar });
+          if (run === this._run) this._show(html);
+        } catch (_) { again('Mapu se z radaru nepodařilo načíst, zkusím to znovu.'); }
+      };
+      const unsub = await this._hass.connection.subscribeMessage(m => {
+        if (run !== this._run) return;
+        if (m.gone) return again('Radar není dostupný.');
+        if (m.scene) this._scene = m.scene;
+        if (m.people) this._people = m.people;
+        this._update();
+        // Po restartu může mít radar novou verzi stránky
+        if (this._scene.online && boot !== this._scene.boot) { boot = this._scene.boot; page(); }
+      }, { type: 'nexys_umbrela/watch', radar });
+      if (run !== this._run) return void unsub();
+      this._unsub = unsub;
+      this._radar = radar;
+      this._history();
+    } catch (err) { again(err?.code === 'not_ready' ? 'Radar není dostupný.' : 'Mapu se nepodařilo načíst, zkusím to znovu.'); }
+  }
+  _note(text) { this.shadowRoot.querySelector('.note').textContent = text; }
+  _update() {
+    this._heading();
+    this._room();
+    this._note(!this._scene.online ? 'Radar není dostupný.' : this._people.off ? 'Nábytek na mapě nesedí s radarem. Na stránce radaru ho znovu zkalibruj.' : '');
+    this._send();
+  }
+  getCardSize() { return 8; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+  static async getStubConfig(hass) {
+    try { return { radar: (await hass.callWS({ type: 'nexys_umbrela/list' }))[0]?.id }; } catch (_) { return {}; }
+  }
+  static getConfigElement() { return document.createElement('nexys-umbrela-card-editor'); }
+}
+// Nastavení karty
+const LABELS = {
+  radar: 'Radar', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
+  heading: 'Nadpis', counts: 'Počet osob', furniture: 'Nábytek', names: 'Popisky nábytku', access: 'Kudy se sedá a opěradla', zones: 'Zóny', openings: 'Dveře a okna', grid: 'Mřížka',
+  sizes: 'Rozměry místnosti', sensor: 'Značka radaru', trails: 'Stopy pohybu', history: 'Historie příchodů a odchodů',
+  lights: 'Stav světel, televize a dalších prvků', dim: 'Tmavnutí mapy', dim_lux: 'Úplně světlá mapa od', climate: 'Hodnoty místnosti',
+};
+const HELP = {
+  dim_lux: 'Čím méně luxů, tím tmavší mapa. Čidlo vybereš v nastavení integrace v Hodnotách místnosti nad mapou, bez něj se mapa řídí stropním světlem.',
+};
+const pick = (...options) => ({ select: { mode: 'dropdown', options: options.map(([value, label]) => ({ value, label })) } });
+const onOff = name => ({ name, selector: { boolean: {} } });
+class NexysUmbrelaCardEditor extends HTMLElement {
+  setConfig(config) { this._config = config; this._draw(); }
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._list) {
+      this._list = [];
+      hass.callWS({ type: 'nexys_umbrela/list' }).then(list => { this._list = list; this._draw(); }).catch(() => { this._list = null; });
+    }
+    if (this._form) this._form.hass = hass;
+    else this._draw();
+  }
+  _draw() {
+    if (!this._config || !this._hass) return;
+    if (!this._form) {
+      this._form = document.createElement('ha-form');
+      this._form.computeLabel = f => LABELS[f.name] || f.title;
+      this._form.computeHelper = f => HELP[f.name];
+      this._form.addEventListener('value-changed', e => {
+        e.stopPropagation();
+        const config = { ...this._config, ...e.detail.value };
+        if (!config.title) delete config.title;
+        for (const k of Object.keys(DEFAULTS)) if (config[k] === DEFAULTS[k]) delete config[k];
+        if (String(config.dot) === String(OWN_DOT)) delete config.dot;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }));
+      });
+      this.append(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.schema = [
+      { name: 'radar', selector: { select: { mode: 'dropdown', options: (this._list || []).map(r => ({ value: r.id, label: r.title })) } } },
+      { name: 'title', selector: { text: {} } },
+      { type: 'expandable', name: 'look', flatten: true, title: 'Vzhled', schema: [
+        { name: 'theme', selector: pick(['auto', 'Podle Home Assistanta'], ['light', 'Světlé'], ['dark', 'Tmavé']) },
+        { name: 'background', selector: pick(['radar', 'Jako na webu radaru'], ['ha', 'Jako ostatní karty v Home Assistantu']) },
+        { name: 'dot', selector: { color_rgb: {} } },
+        { name: 'height', selector: { number: { min: 20, max: 100, step: 5, mode: 'slider', unit_of_measurement: '%' } } },
+      ] },
+      { type: 'expandable', name: 'show', flatten: true, title: 'Co ukázat', schema: [
+        { type: 'grid', name: '', schema: ['heading', 'counts', 'climate', 'lights', 'trails', 'history', 'furniture', 'names', 'access', 'openings', 'grid', 'sizes', 'sensor'].map(onOff) },
+        { name: 'zones', selector: pick(['all', 'Všechny'], ['on', 'Jen zapnuté'], ['none', 'Žádné']) },
+        { name: 'dim', selector: pick(['light', 'Když je zhasnuté stropní světlo'], ['lux', 'Podle čidla osvětlení (lx)'], ['off', 'Nikdy']) },
+        ...(this._config.dim === 'lux' ? [{ name: 'dim_lux', selector: { number: { min: 5, max: 1000, step: 5, mode: 'box', unit_of_measurement: 'lx' } } }] : []),
+      ] },
+    ];
+    this._form.data = { ...DEFAULTS, dot: OWN_DOT, ...this._config, ...(typeof this._config.dim === 'boolean' ? { dim: this._config.dim ? 'light' : 'off' } : {}) };
+  }
+}
+if (!customElements.get('nexys-umbrela-card')) {
+  customElements.define('nexys-umbrela-card', NexysUmbrelaCard);
+  customElements.define('nexys-umbrela-card-editor', NexysUmbrelaCardEditor);
+}
+window.customCards = window.customCards || [];
+if (!window.customCards.some(c => c.type === 'nexys-umbrela-card')) window.customCards.push({ type: 'nexys-umbrela-card', name: 'NEXYS Umbrela', description: 'Živá mapa místnosti s polohou osob', preview: true });
