@@ -8,7 +8,7 @@ Stropní radary NEXYS Umbrela v Home Assistantu: počet osob, obsazená místa k
 
 O nové verzi dá Home Assistant vědět v **Nastavení → Aktualizace**. Po aktualizaci ho restartuj.
 
-U každého radaru jsou v části **Diagnostika** tři údaje: verze integrace, její zdroj (GitHub přes HACS, nebo ruční instalace) a jestli je k dispozici aktualizace. Integrace se na poslední vydání ptá GitHubu po startu a pak každých 12 hodin.
+U každého radaru jsou v části **Diagnostika** údaje: verze integrace, její zdroj (GitHub přes HACS, nebo ruční instalace) a jestli je k dispozici aktualizace. Integrace se na poslední vydání ptá GitHubu po startu a pak každou hodinu, hned to udělá tlačítko **Zkontrolovat aktualizaci**. Novou verzi pak rovnou ukáže i Nastavení → Aktualizace, pokud je integrace stažená přes HACS.
 
 **Ručně:** složku `custom_components/nexys_umbrela` zkopíruj do `/config/custom_components/` v Home Assistantu a restartuj ho.
 

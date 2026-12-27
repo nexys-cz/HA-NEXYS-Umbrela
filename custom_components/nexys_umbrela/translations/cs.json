@@ -116,6 +116,11 @@
       "integration_update": {
         "name": "Aktualizace integrace"
       }
+    },
+    "button": {
+      "integration_check": {
+        "name": "Zkontrolovat aktualizaci"
+      }
     }
   },
   "selector": {
@@ -129,6 +134,11 @@
         "position": "Poloha (100 % je otevřeno)",
         "none": "Nic"
       }
+    }
+  },
+  "exceptions": {
+    "no_answer": {
+      "message": "GitHub neodpověděl, zkus to za chvíli."
     }
   }
 }

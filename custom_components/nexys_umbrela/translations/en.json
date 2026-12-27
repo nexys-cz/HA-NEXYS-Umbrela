@@ -116,6 +116,11 @@
       "integration_update": {
         "name": "Integration update"
       }
+    },
+    "button": {
+      "integration_check": {
+        "name": "Check for update"
+      }
     }
   },
   "selector": {
@@ -129,6 +134,11 @@
         "position": "Position (100 % is open)",
         "none": "Nothing"
       }
+    }
+  },
+  "exceptions": {
+    "no_answer": {
+      "message": "GitHub did not answer, try again later."
     }
   }
 }

@@ -1,7 +1,7 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"
 CONF_MAC = "mac"
 CONF_AREA = "area"
@@ -18,7 +18,7 @@ ROOM_OTHER = "other"
 PROJECT = "nexys.umbrela"
 NAME_PREFIX = "nexys-umbrela"
 
-RELEASE_HOURS = 12      # jak často se ptát GitHubu na novou verzi integrace
+RELEASE_HOURS = 1       # jak často se ptát GitHubu na novou verzi integrace
 SCAN_HOURS = 6          # jak často hledat nové radary, které se samy neohlásily
 PLAN_SECONDS = 300      # jak často číst výkres místnosti pro jistotu, změnu radar ohlásí hned
 PEOPLE_SECONDS = 0.3    # polohy osob, jen když se někdo dívá na mapu
