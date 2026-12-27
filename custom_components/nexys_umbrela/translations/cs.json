@@ -43,10 +43,12 @@
         "title": "Nastavení Umbrely",
         "description": "Program v radaru: {version}\n\nMístnosti v Home Assistantu:\n{rooms}\n\nEntity, hodnoty a oblast se nastavují u každé místnosti zvlášť. Novou místnost založíš na [stránce radaru]({page}).",
         "data": {
-          "host": "IP adresa radaru"
+          "host": "IP adresa radaru",
+          "weather": "Počasí za okny"
         },
         "data_description": {
-          "host": "Když se adresa změní, integrace si radar najde sama. Tady ji změníš ručně."
+          "host": "Když se adresa změní, integrace si radar najde sama. Tady ji změníš ručně.",
+          "weather": "Ukáže se za okny, u kterých na stránce radaru zaškrtneš Zobrazit za oknem počasí. Když je v Home Assistantu jen jedna předpověď, použije se sama. Denní doba se řídí sluncem a nic se u ní nevybírá."
         }
       }
     },

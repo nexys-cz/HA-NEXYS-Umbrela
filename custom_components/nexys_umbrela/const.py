@@ -1,18 +1,21 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.9.1"
+VERSION = "0.10.0"
 REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"
 CONF_MAC = "mac"
 CONF_AREA = "area"
 CONF_LINKS = "links"    # číslo kusu ve výkresu -> entita, u žaluzií s písmenem c
 CONF_SHOW = "show"      # číslo kusu ve výkresu -> co u něj ukázat
+CONF_WEATHER = "weather"  # předpověď pro výhled z oken, společná pro celou Umbrelu
 CONF_ROOM = "room"      # co ukázat nad mapou
 
 # Hodnoty místnosti v pořadí, v jakém se ukazují
 ROOM_VALUES = ("temperature", "humidity", "illuminance", "carbon_dioxide")
 ROOM_CLIMATE = "climate"
 ROOM_OTHER = "other"
+
+SUN = "sun.sun"         # slunce je v Home Assistantu jen jedno
 
 # Umbrela se pozná podle typu zařízení, začátek názvu je záloha.
 PROJECT = "nexys.umbrela"

@@ -43,10 +43,12 @@
         "title": "Umbrela settings",
         "description": "Radar firmware: {version}\n\nRooms in Home Assistant:\n{rooms}\n\nEntities, values and area are set for each room separately. Create a new room on the [radar page]({page}).",
         "data": {
-          "host": "Radar IP address"
+          "host": "Radar IP address",
+          "weather": "Weather behind windows"
         },
         "data_description": {
-          "host": "If the address changes, the integration finds the radar by itself. You can change it here by hand."
+          "host": "If the address changes, the integration finds the radar by itself. You can change it here by hand.",
+          "weather": "Shown behind the windows that have \"Zobrazit za oknem počasí\" (show weather) checked on the radar page. If Home Assistant has only one forecast, it is used automatically. Time of day follows the sun, there is nothing to choose."
         }
       }
     },

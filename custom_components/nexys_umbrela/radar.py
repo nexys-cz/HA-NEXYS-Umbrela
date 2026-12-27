@@ -24,9 +24,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, ROOMS_SECONDS, ROOMS_VIEWED, SILENCE_SECONDS, VERSION
+from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, CONF_WEATHER, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, ROOMS_SECONDS, ROOMS_VIEWED, SILENCE_SECONDS, SUN, VERSION
 from .discovery import async_relocate, async_whois
-from .plan import complete, devices, match, revision, seats, title, zone_names
+from .plan import complete, devices, match, revision, seats, title, views, zone_names
 from .rooms import MAIN, Room, Rooms, hub_id, listed, subentry
 
 _LOGGER = logging.getLogger(__name__)
@@ -413,9 +413,22 @@ class Radar:
             "show": {k: v for k, v in show.items() if k in links},
             "room": sub.data.get(CONF_ROOM, {}),
         }
+        if outside := self._outside(views(plan)):
+            scene["outside"] = outside
         if key != MAIN:
             scene["guest"] = {"id": room.id, "text": room.text}
         return scene
+
+    def _outside(self, wanted: int) -> dict[str, str]:
+        """Entity pro výhled z oken. Jediná předpověď se použije sama, z více si uživatel vybere v nastavení Umbrely."""
+        out = {"sun": SUN} if wanted & 1 else {}
+        if wanted & 2:
+            weather = self.entry.options.get(CONF_WEATHER)
+            if not weather and len(known := self.hass.states.async_entity_ids("weather")) == 1:
+                weather = known[0]
+            if weather:
+                out["weather"] = weather
+        return out
 
     def dots(self, key: str = MAIN) -> dict[str, Any]:
         """Osoby na mapě."""

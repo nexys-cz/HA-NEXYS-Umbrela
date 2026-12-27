@@ -56,6 +56,17 @@ def zone_names(text: str) -> dict[int, str]:
     return {n[0]: label for kind, n, label in _rows(text) if kind == "Z" and label}
 
 
+def views(text: str) -> int:
+    """Co chtějí okna ukázat venku: 1 = denní dobu, 2 = počasí, 3 = obojí."""
+    out, window = 0, False
+    for kind, n, _ in _rows(text):
+        if kind == "H" and window:
+            out |= n[3] & 3
+        if kind not in DETAILS:
+            window = kind == "O"
+    return out
+
+
 def seats(text: str) -> list[Seat] | None:
     """Vše, na čem se dá být. None = výkres není celý nebo v něm chybí čísla kusů (firmware před 0.9.8)."""
     if not complete(text):
@@ -136,7 +147,7 @@ def devices(text: str) -> list[Device]:
             if last is not None and kind == "H":
                 last["link"] = bool(n[0])
                 # Samé nuly má okno z firmwaru 0.9.11 a 0.9.12: čidlo i žaluzie
-                last["shade"], last["contact"] = (n[1], bool(n[2])) if n[1] or n[2] else (1, True)
+                last["shade"], last["contact"] = (n[1], bool(n[2])) if n[1] or n[2] or n[3] else (1, True)
             if last is not None and kind == "E":
                 last["led"] = n[0] > 0
             if last is not None and kind == "I":

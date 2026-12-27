@@ -369,6 +369,11 @@ function inPage(theme) {
     try { if (look !== now.theme) { look = now.theme; setLook(); } } catch (_) { /* starší stránka bez vzhledů */ }
     view = now.view;
     devs = now.devices || {};
+    try {
+      // Výhled z oken (stránka od verze 0.12.0): slunce, počasí a která okna jsou zatažená
+      const blinds = Object.entries(devs).filter(([id, d]) => id.endsWith('c') && d.pos !== null), ids = list => list.map(([id]) => Number(id.slice(0, -1)));
+      outdoors = now.outside && { ...now.outside, shut: ids(blinds.filter(([, d]) => d.pos <= 5 && !(d.tilt > 10))), tilt: ids(blinds.filter(([, d]) => d.tilt > 10)) };
+    } catch (_) { /* starší stránka okna nezná */ }
     show();
     try { v3 = view.solid === true; } catch (_) { /* starší stránka bez 3D */ }
     drawn = 0;   // změna je vidět hned
@@ -482,7 +487,7 @@ class NexysUmbrelaCard extends HTMLElement {
   }
   _entities() {
     const { other = [], ...room } = this._scene?.room || {};
-    return [...Object.values(this._scene?.links || {}), ...Object.values(this._scene?.show || {}).flatMap(s => s.extra || []), ...Object.values(room), ...other];
+    return [...Object.values(this._scene?.links || {}), ...Object.values(this._scene?.show || {}).flatMap(s => s.extra || []), ...Object.values(room), ...other, ...Object.values(this._scene?.outside || {})];
   }
   _value(s) { return !s || ['unavailable', 'unknown'].includes(s.state) ? '–' : this._hass.formatEntityState?.(s) ?? `${s.state} ${s.attributes.unit_of_measurement || ''}`.trim(); }
   _attribute(s, name) {
@@ -545,6 +550,12 @@ class NexysUmbrelaCard extends HTMLElement {
     return { cool: 'Chladí', heat: 'Topí', dry: 'Odvlhčuje', fan: 'Větrá', idle: 'V klidu' }[this._air(s)];
   }
   // Stav propojených kusů pro mapu
+  // Slunce po celých stupních, ať se mapa zbytečně nepřekresluje
+  _outside() {
+    const { sun, weather } = this._scene.outside || {}, e = Number(this._hass?.states[sun]?.attributes.elevation ?? NaN), w = this._hass?.states[weather]?.state;
+    if (!sun && !weather) return null;
+    return { sun: Number.isFinite(e) ? Math.round(Math.min(20, Math.max(-14, e))) : null, weather: w && !['unavailable', 'unknown'].includes(w) ? w : null };
+  }
   _devices() {
     const out = {};
     for (const [id, entity] of Object.entries(this._scene.links || {})) {
@@ -807,7 +818,7 @@ class NexysUmbrelaCard extends HTMLElement {
     view.dim = this._dim();
     this._spots();
     if (Array.isArray(dot) && dot.length === 3) view.dot = '#' + dot.map(v => Math.min(255, Math.max(0, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
-    this._frame.contentWindow.postMessage({ umbrela: true, scene: this._scene, people: this._people, devices: this._devices(), theme: this._theme, view, max: this._wide ? this._room4() : Math.round(window.innerHeight * height / 100) }, '*');
+    this._frame.contentWindow.postMessage({ umbrela: true, scene: this._scene, people: this._people, devices: this._devices(), outside: this._outside(), theme: this._theme, view, max: this._wide ? this._room4() : Math.round(window.innerHeight * height / 100) }, '*');
   }
   // Kolik výšky zbývá mapě na celé obrazovce pod nadpisem a hodnotami
   _room4() {

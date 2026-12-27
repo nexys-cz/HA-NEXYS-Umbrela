@@ -14,7 +14,7 @@ from homeassistant.helpers import device_registry as dr, discovery_flow, selecto
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .const import CONF_AREA, CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, ROOM_CLIMATE, ROOM_OTHER, ROOM_VALUES
+from .const import CONF_AREA, CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, CONF_WEATHER, DOMAIN, ROOM_CLIMATE, ROOM_OTHER, ROOM_VALUES
 from .discovery import Found, async_scan, async_whois, is_umbrela
 from .plan import Device, devices
 from .rooms import MAIN, ROOM, card_id
@@ -178,14 +178,22 @@ class UmbrelaOptionsFlow(OptionsFlow):
                     self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
                     self.hass.config_entries.async_schedule_reload(entry.entry_id)
             if not errors:
-                return self.async_create_entry(data=dict(entry.options))
+                options = {k: v for k, v in entry.options.items() if k != CONF_WEATHER}
+                if weather := user_input.get(CONF_WEATHER):
+                    options[CONF_WEATHER] = weather
+                return self.async_create_entry(data=options)
         radar = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
         rooms = [s for s in entry.subentries.values() if s.subentry_type == ROOM]
         rooms.sort(key=lambda s: (s.unique_id != MAIN, s.title.casefold()))
-        schema = vol.Schema({vol.Required(CONF_HOST): str})
+        schema = vol.Schema({
+            vol.Required(CONF_HOST): str,
+            vol.Optional(CONF_WEATHER): selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
+        })
+        known = self.hass.states.async_entity_ids("weather")
+        now = {CONF_HOST: entry.data[CONF_HOST], CONF_WEATHER: entry.options.get(CONF_WEATHER) or (known[0] if len(known) == 1 else None)}
         return self.async_show_form(
             step_id="init", errors=errors,
-            data_schema=self.add_suggested_values_to_schema(schema, user_input or {CONF_HOST: entry.data[CONF_HOST]}),
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {k: v for k, v in now.items() if v}),
             description_placeholders={
                 "rooms": "\n".join(f"- {'📡 ' if s.unique_id == MAIN else ''}{s.title}" for s in rooms) or "–",
                 "version": radar.firmware if radar else "–",

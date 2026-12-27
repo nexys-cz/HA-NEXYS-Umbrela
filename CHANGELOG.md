@@ -1,5 +1,13 @@
 # Změny
 
+## 0.10.0
+
+- **Výhled z okna:** za oknem je vidět denní doba a počasí. Modrá obloha, oranžový západ, noc s hvězdami, mraky, déšť, sníh, mlha i blesky. Ve 3D přímo za sklem, v pohledu shora má okno barvu oblohy a malou značku počasí.
+- **U každého okna zvlášť** zaškrtneš na stránce radaru v Upravit místnost denní dobu, počasí, nebo obojí. Zatažené stínění výhled zakryje.
+- **Odkud se bere počasí,** vybereš jednou v nastavení Umbrely. Když máš v Home Assistantu jen jednu předpověď, použije se sama.
+
+Výhled z okna umí radar od programu 0.12.0. Zbytek funguje i se starším.
+
 ## 0.9.1
 
 - **Výchozí 3D pohled místnosti:** nastavíš ho jednou na stránce radaru v Upravit místnost a karta v něm mapu ve 3D otevře taky. Pohled uložený přímo v kartě má přednost.
