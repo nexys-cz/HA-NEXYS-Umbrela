@@ -12,6 +12,8 @@ import re
 
 SEAT_WORDS = ("auč", "auc", "řesl", "resl", "ostel", "ohovk", "idle", "edačk", "edack", "ůžko", "uzko", "tolič", "tolic")
 CHAIR = ("idle", "tolič", "tolic")
+# Řádky, které popisují předchozí kus. U = druh uložený přímo (od firmwaru 0.10.0), jinak se pozná z popisku.
+DETAILS = ("P", "R", "A", "L", "H", "I", "C", "X", "E", "U")
 
 
 @dataclass(frozen=True)
@@ -61,22 +63,24 @@ def seats(text: str) -> list[Seat] | None:
     items: list[dict] = []
     last: dict | None = None
     for kind, n, label in _rows(text):
-        if kind in ("P", "R", "A", "L", "H", "I", "C", "X", "E"):
+        if kind in DETAILS:
             if last is not None and kind == "A":
                 last["a"], last["x"], last["y"] = n[0], last["x"] + n[1] / 100, last["y"] + n[2] / 100
             if last is not None and kind == "I":
                 last["id"] = n[0]
+            if last is not None and kind == "U":
+                last["chair"] = label in ("chair", "office")
             continue
         last = None
         if kind.upper() == "G" or (kind.upper() == "F" and _has(label, SEAT_WORDS)):
-            last = {"x": n[0], "y": n[1], "w": n[2], "h": n[3], "a": 0, "id": 0, "round": kind.islower(), "name": label}
+            last = {"x": n[0], "y": n[1], "w": n[2], "h": n[3], "a": 0, "id": 0, "round": kind.islower(), "name": label, "chair": _has(label, CHAIR)}
             items.append(last)
     if any(not it["id"] for it in items):
         return None
 
     for i, it in enumerate(items):
         it["group"] = i
-        it["single"] = it["round"] or not it["name"] or _has(it["name"], CHAIR)
+        it["single"] = it["round"] or not it["name"] or it["chair"]
         # levý horní roh v soustavě natočené stejně jako nábytek
         q = math.radians(it["a"])
         mx, my = it["x"] + it["w"] / 2, it["y"] + it["h"] / 2
@@ -124,7 +128,7 @@ def devices(text: str) -> list[Device]:
     found: list[dict] = []
     last: dict | None = None
     for kind, n, label in _rows(text):
-        if kind in ("P", "R", "A", "L", "H", "I", "C", "X", "E"):
+        if kind in DETAILS:
             if last is not None and kind == "L":
                 last["light"] = True
             if last is not None and kind == "H":
@@ -135,10 +139,12 @@ def devices(text: str) -> list[Device]:
                 last["led"] = n[0] > 0
             if last is not None and kind == "I":
                 last["id"] = n[0]
+            if last is not None and kind == "U":
+                last["is"] = {"tv": "tv", "radiator": "heater"}.get(label, "other")
             continue
         last = None
         if kind.upper() in ("F", "G", "K", "T", "N"):
-            last = {"id": 0, "light": False, "link": None, "name": label.strip(), "opening": False, "led": False}
+            last = {"id": 0, "light": False, "link": None, "name": label.strip(), "opening": False, "led": False, "is": None}
             found.append(last)
         elif kind in ("O", "D") and 0 <= n[0] < 4:
             last = {"id": 0, "light": False, "link": None, "name": f"{'Okno' if kind == 'O' else 'Dveře'} {WALLS[n[0]]}", "opening": True}
@@ -151,7 +157,7 @@ def devices(text: str) -> list[Device]:
         base = it["name"] or ("Světlo" if it["light"] else "Bez popisku")
         seen[base] = seen.get(base, 0) + 1
         low = it["name"].lower()
-        kind = "other" if it["opening"] else "light" if it["light"] else "tv" if TV.search(low) else "heater" if HEATER.search(low) else "other"
+        kind = "other" if it["opening"] else "light" if it["light"] else it["is"] if it["is"] else "tv" if TV.search(low) else "heater" if HEATER.search(low) else "other"
         linked = kind != "other" if it["link"] is None else it["link"]
         led = not it["opening"] and it["led"]
         if not it["id"] or not (linked or led):

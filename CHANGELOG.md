@@ -1,5 +1,11 @@
 # Změny
 
+## 0.8.5
+
+- **Kus nábytku si můžeš pojmenovat, jak chceš.** Program 0.10.0 v radaru ukládá, co kus je, a integrace to z výkresu čte. Televize, topení a židle se tak poznají, i když se jmenují jinak.
+
+Starší program v radaru funguje dál beze změny.
+
 ## 0.8.4
 
 - **Klepnutím na nábytek ovládáš jeho LED.** Podržení ukáže podrobnosti. Má-li kus i vlastní entitu, otevřeš ji klepnutím na štítek s hodnotou. U televize dál ovládáš televizi a LED má pravou třetinu.
