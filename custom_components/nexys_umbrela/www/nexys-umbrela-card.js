@@ -5,7 +5,7 @@
 const ONLY_MAP = "location.search==='?mapa'";
 // Nastavení každé karty; v konfiguraci je jen to, co se od těchto hodnot liší
 const DEFAULTS = {
-  theme: 'auto', background: 'radar', height: 75,
+  theme: 'auto', background: 'radar', height: 75, solid: false,
   heading: true, counts: true, furniture: true, names: true, access: true, zones: 'all', openings: true, grid: true, sizes: true, sensor: true, trails: true, history: true,
   lights: true, dim: 'light', dim_lux: 100, climate: true,
 };
@@ -98,6 +98,58 @@ function inPage(theme) {
       }
     }
   };
+  let facingYaw = null;
+  const darkness = list => typeof view.dim === 'number' ? view.dim : view.dim !== false && list.some(i => i.lk === 1) ? 1 : 0;
+  // Štítek s hodnotou, drží se uvnitř mapy
+  const plate = (label, x, y, x1, x2) => {
+    ctx.save(); ctx.font = '700 11px system-ui,sans-serif';
+    const half = Math.min(ctx.measureText(label).width / 2 + 5, (x2 - x1) / 2);
+    x = Math.max(x1 + half, Math.min(x2 - half, x));
+    ctx.beginPath(); ctx.roundRect(x - half, y - 8, 2 * half, 16, 5); ctx.fillStyle = '#0b1727cc'; ctx.fill(); ctx.restore();
+    text(label, x, y, '#ecf4ff', 11);
+  };
+  const told = (it, d) => d.label && !(d.auto && (it.lk === 4 || view.names === false)) ? d.label : '';
+  const said = it => [devs[it.id], devs[it.id + 'c']].filter(d => d?.label && !(d.auto && view.names === false)).map(d => d.label).join(' · ');
+  // Kam jde klepnout; tlačítka má karta, stránka sama nic neovládá
+  const tell = now => { const seen = JSON.stringify(now); if (seen !== spots) { spots = seen; send({ spots: now }); } };
+  // ---- 3D pohled umí stránka radaru od verze 0.9.14. Stav prvků a volby karty dostane odsud.
+  const live = () => {
+    const out = { lights: {}, tv: {}, heat: {}, open: {}, shade: {}, dark: 0, dot: view.dot };
+    for (const k of ['furniture', 'openings', 'grid', 'zones', 'names', 'sensor']) out[k] = view[k];
+    const list = linked();
+    for (const it of list) {
+      const d = devs[it.id];
+      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it)) out.tv[it.id] = d.on; else if (isHeat(it)) out.heat[it.id] = d.on;
+    }
+    out.dark = darkness(list);
+    for (const it of wins()) {
+      if (devs[it.id]?.ok) out.open[it.id] = devs[it.id].on;
+      const blind = devs[it.id + 'c'];
+      if (blind && blind.pos !== null) out.shade[it.id] = 1 - blind.pos / 100;
+    }
+    return out;
+  };
+  const after = (c, places) => {
+    const at = canvas.getBoundingClientRect(), now = [], w = at.width;
+    const add = (id, [x1, x2, y1, y2], tap) => now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1), tap]);
+    for (const it of wins()) {
+      const e = places.get(it.id);
+      if (!e) continue;
+      const label = said(it);
+      if (label) plate(label, (e[0] + e[1]) / 2, (e[2] + e[3]) / 2, 0, w);
+      add(devs[it.id + 'c'] ? it.id + 'c' : it.id, e, false);
+    }
+    for (const it of linked()) {
+      const e = places.get(it.id);
+      if (!e) continue;
+      const label = told(it, devs[it.id]);
+      if (label) plate(label, (e[0] + e[1]) / 2, Math.min(at.height - 9, e[3] + 8), 0, w);
+      add(it.id, e, !!(it.lk || isTv(it)));
+    }
+    tell(now);
+    const yaw = D3.yaw();
+    if (yaw !== facingYaw) { facingYaw = yaw; send({ yaw }); }
+  };
   // Stín a barvy se počítají jen při změně, jinak se do mapy pouze kopírují
   const bake = (o, b) => {
     const list = linked(), light = document.documentElement.dataset.theme === 'light', dpr = window.devicePixelRatio || 1, w = Math.round(canvas.width / dpr), h = Math.round(canvas.height / dpr);
@@ -107,7 +159,7 @@ function inPage(theme) {
     const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : .4 + .6 * devs[i.id].level;
     baked = { key, list, colour: null, shade: null };
     // Číslo = tma podle luxů. Jinak jen podle hlavního světla, pásek nebo lampa sami místnost neosvítí.
-    const dark = typeof view.dim === 'number' ? view.dim : view.dim !== false && list.some(i => i.lk === 1) ? 1 : 0;
+    const dark = darkness(list);
     if (dark > 0) {
       const [c, x] = layer(); baked.shade = c;
       x.fillStyle = light ? `rgba(24,24,28,${.15 * dark})` : `rgba(0,0,0,${.24 * dark})`; x.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
@@ -164,36 +216,28 @@ function inPage(theme) {
         }
       }
     }
-    // Hodnoty až nakonec, ať je nepřekryje jiný kus. Drží se uvnitř místnosti.
-    const plate = (label, x, y) => {
-      ctx.save(); ctx.font = '700 11px system-ui,sans-serif';
-      const half = Math.min(ctx.measureText(label).width / 2 + 5, (b.x2 - b.x1) / 2);
-      x = Math.max(b.x1 + half, Math.min(b.x2 - half, x));
-      ctx.beginPath(); ctx.roundRect(x - half, y - 8, 2 * half, 16, 5); ctx.fillStyle = '#0b1727cc'; ctx.fill(); ctx.restore();
-      text(label, x, y, '#ecf4ff', 11);
-    };
+    // Hodnoty až nakonec, ať je nepřekryje jiný kus
     const holes = wins();
     for (const it of holes) {
-      const g = openingPx(it), label = [devs[it.id], devs[it.id + 'c']].filter(d => d?.label && !(d.auto && view.names === false)).map(d => d.label).join(' · ');
-      if (label) plate(label, (g.x1 + g.x2) / 2 + g.nx * 26, (g.y1 + g.y2) / 2 + g.ny * 26);
+      const g = openingPx(it), label = said(it);
+      if (label) plate(label, (g.x1 + g.x2) / 2 + g.nx * 26, (g.y1 + g.y2) / 2 + g.ny * 26, b.x1, b.x2);
     }
     for (const it of list) {
-      const d = devs[it.id];
-      if (!d.label || (d.auto && (it.lk === 4 || view.names === false))) continue;
+      const label = told(it, devs[it.id]);
+      if (!label) continue;
       const q = boxOf([it]), low = b.y1 + (q.y + q.h) * k + 9, y = low < b.y2 - 8 ? low : b.y1 + q.y * k - 9;
-      plate(d.label, b.x1 + (q.x + q.s / 2) * k, y);
+      plate(label, b.x1 + (q.x + q.s / 2) * k, y, b.x1, b.x2);
     }
-    // Kam jde klepnout; tlačítka má karta, stránka sama nic neovládá
     const at = canvas.getBoundingClientRect(), now = list.map(it => { const q = boxOf([it]); return [it.id, Math.round(at.left + b.x1 + q.x * k), Math.round(at.top + b.y1 + q.y * k), Math.round(q.s * k), Math.round(q.h * k), !!(it.lk || isTv(it))]; });
     for (const it of holes) {
       const g = openingPx(it), x = Math.min(g.x1, g.x2, g.x1 + g.nx * 16), y = Math.min(g.y1, g.y2, g.y1 + g.ny * 16);
       now.push([devs[it.id + 'c'] ? it.id + 'c' : it.id, Math.round(at.left + x), Math.round(at.top + y), Math.round(Math.abs(g.x2 - g.x1) || 16), Math.round(Math.abs(g.y2 - g.y1) || 16), false]);
     }
-    const seen = JSON.stringify(now);
-    if (seen !== spots) { spots = seen; send({ spots: now }); }
+    tell(now);
   };
   const parts = () => {
     let mute = '', radar = false;
+    if (typeof window.live3 === 'function') { window.live3 = live; window.after3 = after; }
     const wrap = (name, make) => { try { if (typeof window[name] === 'function') window[name] = make(window[name]); } catch (_) { /* zůstane, jak je */ } };
     const during = (name, off, what, after) => wrap(name, draw => (...a) => { mute = off() ? what : ''; try { draw(...a); } finally { mute = ''; after?.(); } });
     wrap('text', draw => (...a) => { if (mute !== 'text') draw(...a); });
@@ -224,11 +268,12 @@ function inPage(theme) {
   Object.defineProperty(window, 'localStorage', { value: { umbrelaTheme: theme }, configurable: true });
   Object.defineProperty(window, 'innerHeight', { get: () => max, configurable: true });
   // Hrající televize se překresluje 9× za sekundu. Karta bývá chvíli bez šířky (otevírané okno, skrytá záložka) a kreslení by se na tom zastavilo
+  const solid = () => { try { return v3; } catch (_) { return false; } };
   // Kreslí se úsporně: 30× za sekundu, když se někdo hýbe, v klidu jen 2× (stopy pomalu mizí)
   let drawn = 0;
-  const moving = () => { try { return [...people.values()].some(p => Math.hypot(p.tx - p.x, p.ty - p.y) > .01); } catch (_) { return true; } };
+  const moving = () => { try { return solid() && D3.busy || [...people.values()].some(p => Math.hypot(p.tx - p.x, p.ty - p.y) > .01); } catch (_) { return true; } };
   const frame = window.requestAnimationFrame.bind(window), next = work => frame(time => {
-    if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (playing() ? 110 : 500) && !moving())) return void next(work);
+    if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (playing() && !solid() ? 110 : 500) && !moving())) return void next(work);
     drawn = time;
     try { work(time); } catch (_) { next(work); }
   });
@@ -248,6 +293,7 @@ function inPage(theme) {
   };
   addEventListener('message', e => {
     if (e.source !== parent || !e.data?.umbrela) return;
+    if ('turn' in e.data) { try { D3.turn = e.data.turn; drawn = 0; } catch (_) { /* starší stránka bez 3D */ } return; }
     const old = data, now = e.data;
     max = now.max;
     data = now;
@@ -256,6 +302,7 @@ function inPage(theme) {
     view = now.view;
     devs = now.devices || {};
     show();
+    try { v3 = view.solid === true; } catch (_) { /* starší stránka bez 3D */ }
     drawn = 0;   // změna je vidět hned
     if (!old) return;
     if (old.scene.plan !== now.scene.plan) readPlan();
@@ -265,7 +312,9 @@ function inPage(theme) {
     parts();
     const main = document.querySelector('main');
     new ResizeObserver(() => send({ height: Math.ceil(main.getBoundingClientRect().height) })).observe(main);
-    send({ hello: true });
+    let can = false;
+    try { can = !!D3; } catch (_) { /* starší stránka bez 3D */ }
+    send({ hello: true, solid: can });
   });
 }
 
@@ -283,7 +332,7 @@ class NexysUmbrelaCard extends HTMLElement {
       .title{font-weight:600;font-size:15px;text-align:center}.title:empty{display:none}
       .note{color:var(--warn);font-size:13px;text-align:center;padding:4px 0}.note:empty{display:none}
       iframe{display:block;width:100%;height:320px;border:0;pointer-events:none;background:transparent}
-      .map{position:relative}.map button{position:absolute;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
+      .map{position:relative}.map.solid{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.map.solid button{touch-action:pan-y}.map button{position:absolute;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
       .map button:hover{background:color-mix(in srgb,var(--fg) 9%,transparent)}.map button:focus-visible,.room button:focus-visible{outline:2px solid var(--fg);outline-offset:1px}
       .room{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 6px;padding:4px 0}.room:empty{display:none}
       .room button{display:flex;align-items:center;gap:5px;font:inherit;font-size:14px;color:var(--fg);background:none;border:0;border-radius:8px;padding:4px 6px;cursor:pointer;font-variant-numeric:tabular-nums}
@@ -298,6 +347,7 @@ class NexysUmbrelaCard extends HTMLElement {
     this._frame = null;
     this._html = '';
     this.shadowRoot.querySelector('details').addEventListener('toggle', () => this._history());
+    this._drag(this.shadowRoot.querySelector('.map'));
     this._apply();
     if (this.isConnected) this._start();
   }
@@ -328,8 +378,7 @@ class NexysUmbrelaCard extends HTMLElement {
     this.shadowRoot.querySelector('details').hidden = !this._get('history');
     this._heading();
     this._look();
-    this._room();
-    this._send();
+    if (this._scene && this._people) this._update();
     this._history();
   }
   _heading() {
@@ -400,6 +449,33 @@ class NexysUmbrelaCard extends HTMLElement {
       if (on && Array.isArray(rgb) && rgb.length === 3) out[id].rgb = rgb.map(v => Math.round(Number(v) || 0));
     }
     return out;
+  }
+  // 3D: tažením do stran se místnost otáčí, dvojí klepnutí mimo prvky pohled srovná. Natočení si pamatuje prohlížeč.
+  _drag(map) {
+    let from = null, turned = false;
+    const solid = () => this._get('solid') && this._solid;
+    map.addEventListener('pointerdown', e => { turned = false; from = solid() && !e.button ? { x: e.clientX, y: e.clientY, yaw: this._turn?.yaw ?? this._yaw ?? 0, pitch: this._turn?.pitch ?? 48 } : null; });
+    map.addEventListener('pointermove', e => {
+      if (!from) return;
+      const dx = e.clientX - from.x, dy = e.clientY - from.y;
+      if (!turned) {
+        if (Math.hypot(dx, dy) < 8) return;
+        turned = true;
+        map.setPointerCapture(e.pointerId);   // tlačítko pod prstem tím ztratí podržení i klepnutí
+      }
+      const yaw = ((from.yaw - dx * .4 + 180) % 360 + 360) % 360 - 180;
+      this._view3({ yaw: Math.round(yaw * 2) / 2, pitch: e.pointerType === 'touch' ? from.pitch : Math.round(Math.min(80, Math.max(28, from.pitch + dy * .25))) });
+    });
+    // Klepnutí, které tažení ukončí, nic nepřepne; to další už ano
+    const end = () => { if (from && turned) { this._keep(); setTimeout(() => { turned = false; }, 60); } from = null; };
+    map.addEventListener('pointerup', end);
+    map.addEventListener('pointercancel', end);
+    map.addEventListener('click', e => { if (turned) { turned = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    map.addEventListener('dblclick', e => { if (solid() && !e.target.closest('button')) { this._view3(null); this._keep(); } });
+  }
+  _view3(turn) { this._turn = turn; this._frame?.contentWindow?.postMessage({ umbrela: true, turn }, '*'); }
+  _keep() {
+    try { const key = `nexysUmbrelaTurn.${this._radar}`; if (this._turn) localStorage.setItem(key, JSON.stringify(this._turn)); else localStorage.removeItem(key); } catch (_) { /* bez paměti */ }
   }
   _more(entityId) { this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true })); }
   // Hodnoty místnosti nad mapou, jen informace
@@ -516,7 +592,14 @@ class NexysUmbrelaCard extends HTMLElement {
   }
   _message(e) {
     if (!this._frame || e.source !== this._frame.contentWindow || !e.data?.umbrela) return;
-    if (e.data.hello) this._send();
+    if (e.data.hello) {
+      this._solid = e.data.solid === true;
+      try { const t = JSON.parse(localStorage.getItem(`nexysUmbrelaTurn.${this._radar}`)); this._turn = Number.isFinite(t?.yaw) && Number.isFinite(t?.pitch) ? t : null; } catch (_) { this._turn = null; }
+      this._send();
+      if (this._turn) this._view3(this._turn);
+      if (this._scene && this._people) this._update();
+    }
+    if (Number.isFinite(e.data.yaw)) this._yaw = e.data.yaw;
     if (Array.isArray(e.data.spots)) this._spots(e.data.spots);
     if (e.data.height > 0) this._frame.style.height = Math.min(4000, Number(e.data.height)) + 'px';
   }
@@ -534,7 +617,8 @@ class NexysUmbrelaCard extends HTMLElement {
   _send() {
     if (!this._frame?.contentWindow || !this._scene || !this._people) return;
     const view = {}, dot = this._config.dot, height = Math.min(100, Math.max(20, Number(this._get('height')) || DEFAULTS.height));
-    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights']) view[k] = this._get(k);
+    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights', 'solid']) view[k] = this._get(k);
+    this.shadowRoot.querySelector('.map').classList.toggle('solid', !!(view.solid && this._solid));
     view.dim = this._dim();
     this._spots();
     if (Array.isArray(dot) && dot.length === 3) view.dot = '#' + dot.map(v => Math.min(255, Math.max(0, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
@@ -590,7 +674,7 @@ class NexysUmbrelaCard extends HTMLElement {
   _update() {
     this._heading();
     this._room();
-    this._note(!this._scene.online ? 'Radar není dostupný.' : this._people.off ? 'Nábytek na mapě nesedí s radarem. Na stránce radaru ho znovu zkalibruj.' : '');
+    this._note(!this._scene.online ? 'Radar není dostupný.' : this._people.off ? 'Nábytek na mapě nesedí s radarem. Na stránce radaru ho znovu zkalibruj.' : this._get('solid') && this._solid === false ? '3D pohled umí radar až s programem 0.9.14.' : '');
     this._send();
   }
   getCardSize() { return 8; }
@@ -602,12 +686,13 @@ class NexysUmbrelaCard extends HTMLElement {
 }
 // Nastavení karty
 const LABELS = {
-  radar: 'Radar', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
+  radar: 'Radar', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', solid: '3D pohled', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
   heading: 'Nadpis', counts: 'Počet osob', furniture: 'Nábytek', names: 'Popisky nábytku', access: 'Kudy se sedá a opěradla', zones: 'Zóny', openings: 'Dveře a okna', grid: 'Mřížka',
   sizes: 'Rozměry místnosti', sensor: 'Značka radaru', trails: 'Stopy pohybu', history: 'Historie příchodů a odchodů',
   lights: 'Stav světel, televize a dalších prvků', dim: 'Tmavnutí mapy', dim_lux: 'Úplně světlá mapa od', climate: 'Hodnoty místnosti',
 };
 const HELP = {
+  solid: 'Tažením do stran mapu otočíš, dvojím klepnutím na podlahu ji srovnáš. Popisky, zóny i klepnutí na světla fungují stejně jako v pohledu shora.',
   dim_lux: 'Čím méně luxů, tím tmavší mapa. Čidlo vybereš v nastavení integrace v Hodnotách místnosti nad mapou, bez něj se mapa řídí stropním světlem.',
 };
 const pick = (...options) => ({ select: { mode: 'dropdown', options: options.map(([value, label]) => ({ value, label })) } });
@@ -644,6 +729,7 @@ class NexysUmbrelaCardEditor extends HTMLElement {
       { name: 'radar', selector: { select: { mode: 'dropdown', options: (this._list || []).map(r => ({ value: r.id, label: r.title })) } } },
       { name: 'title', selector: { text: {} } },
       { type: 'expandable', name: 'look', flatten: true, title: 'Vzhled', schema: [
+        onOff('solid'),
         { name: 'theme', selector: pick(['auto', 'Podle Home Assistanta'], ['light', 'Světlé'], ['dark', 'Tmavé']) },
         { name: 'background', selector: pick(['radar', 'Jako na webu radaru'], ['ha', 'Jako ostatní karty v Home Assistantu']) },
         { name: 'dot', selector: { color_rgb: {} } },

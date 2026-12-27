@@ -57,15 +57,23 @@ Plné kolečko je osoba, kterou radar vidí. Prázdné je odhad: radar ji ztrati
 
 Každá karta má vlastní nastavení, stejný radar tedy může být na dashboardu víckrát a pokaždé vypadat jinak. Upravit dashboard → Upravit u karty:
 
-- **Vzhled:** barvy podle Home Assistanta, světlé, nebo tmavé; pozadí jako na webu radaru, nebo jako ostatní karty; barva osob a stop; největší výška mapy
+- **Vzhled:** 3D pohled; barvy podle Home Assistanta, světlé, nebo tmavé; pozadí jako na webu radaru, nebo jako ostatní karty; barva osob a stop; největší výška mapy
 - **Co ukázat:** nadpis, počet osob, stopy pohybu (posledních 30 sekund), historie příchodů a odchodů (posledních 60 událostí, po restartu radaru začíná znovu), nábytek a jeho popisky, kudy se sedá, stav světel, televize a dalších prvků, tmavnutí mapy (podle stropního světla, podle čidla osvětlení, nebo nikdy), hodnoty místnosti, dveře a okna, mřížka, rozměry, značka radaru, zóny
 
 Vypnutí nábytku ho jen skryje, osoby ho obcházejí dál.
+
+### 3D pohled
+
+Místnost se otáčí tažením do stran, dvojí klepnutí na podlahu pohled srovná. Natočení si pamatuje každý prohlížeč zvlášť. Kreslení výkresu zůstává na stránce radaru v pohledu shora, kde má 3D pohled vlastní zaškrtnutí.
+
+Osoba na gauči, křesle nebo židli se kreslí jako sedící. Na posteli nejdřív sedí, a když se asi 20 vteřin nehýbe, leží hlavou k polštáři. Je to jen kresba podle nábytku, radar sezení od ležení nerozezná a na počítání osob to nemá vliv.
+
+Barvu a typ nábytku (židle kuchyňská nebo kancelářská, stůl jídelní, konferenční, psací nebo ostrůvek, skříň vysoká nebo nízká) nastavíš na stránce radaru po klepnutí na kus v úpravě místnosti.
 
 Stránku i data předává Home Assistant, takže mapa funguje i zvenku a radar se do internetu nevystavuje.
 
 ## Co radar potřebuje
 
-- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13
+- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14
 - `api` bez šifrování. Se šifrováním se radar přidá jen tehdy, když se v síti ohlásí sám.
 - vlastní IP adresu. Do dalšího radaru proto nenahrávej nastavení s `use_address` prvního radaru.

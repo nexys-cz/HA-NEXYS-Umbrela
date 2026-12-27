@@ -61,7 +61,7 @@ def seats(text: str) -> list[Seat] | None:
     items: list[dict] = []
     last: dict | None = None
     for kind, n, label in _rows(text):
-        if kind in ("P", "R", "A", "L", "H", "I"):
+        if kind in ("P", "R", "A", "L", "H", "I", "C"):
             if last is not None and kind == "A":
                 last["a"], last["x"], last["y"] = n[0], last["x"] + n[1] / 100, last["y"] + n[2] / 100
             if last is not None and kind == "I":
@@ -124,7 +124,7 @@ def devices(text: str) -> list[Device]:
     found: list[dict] = []
     last: dict | None = None
     for kind, n, label in _rows(text):
-        if kind in ("P", "R", "A", "L", "H", "I"):
+        if kind in ("P", "R", "A", "L", "H", "I", "C"):
             if last is not None and kind == "L":
                 last["light"] = True
             if last is not None and kind == "H":
