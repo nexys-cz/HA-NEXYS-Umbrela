@@ -1,5 +1,13 @@
 # Změny
 
+## 0.8.2
+
+- **Přiblížení 3D mapy:** tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl. Posun dvěma prsty nebo tažením se Shiftem, jedno tlačítko vrátí původní pohled.
+- Sedící osoba má lepší podobu a její nohy se schovají za nábytek.
+- Mapa ukazuje novinky ze stránky radaru: schody, dlažbu nebo prkna na podlaze, barvu každé stěny zvlášť a u nábytku volbu, jestli se na něm sedí, nebo leží.
+
+Novinky potřebují v radaru program 0.9.16.
+
 ## 0.8.1
 
 - Místnost je ve 3D vysoká podle výšky radaru, dveře, okna a nábytek mají skutečné výšky.

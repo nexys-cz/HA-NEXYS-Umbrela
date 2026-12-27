@@ -131,16 +131,18 @@ function inPage(theme) {
   };
   const after = (c, places) => {
     const at = canvas.getBoundingClientRect(), now = [], w = at.width;
+    // Přiblížená mapa: co je mimo výřez, nejde klepnout
+    const seen = e => e && (e[0] + e[1]) / 2 > 0 && (e[0] + e[1]) / 2 < w && (e[2] + e[3]) / 2 > 0 && (e[2] + e[3]) / 2 < at.height ? e : null;
     const add = (id, [x1, x2, y1, y2], tap) => now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1), tap]);
     for (const it of wins()) {
-      const e = places.get(it.id);
+      const e = seen(places.get(it.id));
       if (!e) continue;
       const label = said(it);
       if (label) plate(label, (e[0] + e[1]) / 2, (e[2] + e[3]) / 2, 0, w);
       add(devs[it.id + 'c'] ? it.id + 'c' : it.id, e, false);
     }
     for (const it of linked()) {
-      const e = places.get(it.id);
+      const e = seen(places.get(it.id));
       if (!e) continue;
       const label = told(it, devs[it.id]);
       if (label) plate(label, (e[0] + e[1]) / 2, Math.min(at.height - 9, e[3] + 8), 0, w);
@@ -314,7 +316,9 @@ function inPage(theme) {
     new ResizeObserver(() => send({ height: Math.ceil(main.getBoundingClientRect().height) })).observe(main);
     let can = false;
     try { can = !!D3; } catch (_) { /* starší stránka bez 3D */ }
-    send({ hello: true, solid: can });
+    let zooms = false;
+    try { zooms = typeof D3.zoom === 'function'; } catch (_) { /* stránka před 0.9.16 */ }
+    send({ hello: true, solid: can, zooms });
   });
 }
 
@@ -333,6 +337,8 @@ class NexysUmbrelaCard extends HTMLElement {
       .note{color:var(--warn);font-size:13px;text-align:center;padding:4px 0}.note:empty{display:none}
       iframe{display:block;width:100%;height:320px;border:0;pointer-events:none;background:transparent}
       .map{position:relative}.map.solid{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.map.solid button{touch-action:pan-y}.map button{position:absolute;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
+      .stage{position:relative}.stage .map{overflow:hidden}.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.zoom[hidden],.zoom button[hidden]{display:none}
+      .zoom button{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid color-mix(in srgb,var(--edge) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--bg,var(--card-background-color,#fff)) 82%,transparent);color:var(--fg);cursor:pointer;--mdc-icon-size:20px}.zoom button:focus-visible{outline:2px solid var(--fg);outline-offset:1px}
       .map button:hover{background:color-mix(in srgb,var(--fg) 9%,transparent)}.map button:focus-visible,.room button:focus-visible{outline:2px solid var(--fg);outline-offset:1px}
       .room{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 6px;padding:4px 0}.room:empty{display:none}
       .room button{display:flex;align-items:center;gap:5px;font:inherit;font-size:14px;color:var(--fg);background:none;border:0;border-radius:8px;padding:4px 6px;cursor:pointer;font-variant-numeric:tabular-nums}
@@ -342,12 +348,18 @@ class NexysUmbrelaCard extends HTMLElement {
       details[hidden]{display:none}summary{cursor:pointer;padding:9px 2px;font-weight:600}
       .list{max-height:260px;overflow:auto}.list div{display:flex;gap:10px;padding:5px 2px;border-top:1px solid color-mix(in srgb,var(--edge) 22%,transparent)}
       .list time{color:var(--soft);font-variant-numeric:tabular-nums}.list span{flex:1}.list .off{color:var(--soft)}
-    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="map"></div>
+    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="stage"><div class="map"></div><div class="zoom" hidden></div></div>
       <details><summary>Historie příchodů a odchodů</summary><div class="list"></div></details></ha-card>`;
     this._frame = null;
     this._html = '';
     this.shadowRoot.querySelector('details').addEventListener('toggle', () => this._history());
     this._drag(this.shadowRoot.querySelector('.map'));
+    this.shadowRoot.querySelector('.zoom').append(...[['back', 'mdi:backup-restore', 'Obnovit pohled', () => this._view3(null)], ['', 'mdi:minus', 'Oddálit', () => this._zoom(1 / 1.35)], ['', 'mdi:plus', 'Přiblížit', () => this._zoom(1.35)]].map(([name, icon, title, run]) => {
+      const b = document.createElement('button'), i = document.createElement('ha-icon');
+      b.type = 'button'; b.className = name; b.title = title; b.setAttribute('aria-label', title); i.setAttribute('icon', icon); b.append(i);
+      b.addEventListener('click', () => { run(); this._keep(); });
+      return b;
+    }));
     this._apply();
     if (this.isConnected) this._start();
   }
@@ -453,10 +465,32 @@ class NexysUmbrelaCard extends HTMLElement {
   // 3D: tažením do stran se místnost otáčí, dvojí klepnutí mimo prvky pohled srovná. Natočení si pamatuje prohlížeč.
   _drag(map) {
     let from = null, turned = false;
-    const solid = () => this._get('solid') && this._solid;
-    map.addEventListener('pointerdown', e => { turned = false; from = solid() && !e.button ? { x: e.clientX, y: e.clientY, yaw: this._turn?.yaw ?? this._yaw ?? 0, pitch: this._turn?.pitch ?? 48 } : null; });
+    const solid = () => this._get('solid') && this._solid, fingers = new Map();
+    // Dva prsty: přiblížení a posun
+    const pinch = () => { if (fingers.size !== 2 || !this._zooms) return null; const [a, b] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])) }; };
+    map.addEventListener('touchmove', e => { if (solid() && this._zooms && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    map.addEventListener('wheel', e => {
+      if (!solid() || !this._zooms || !e.ctrlKey) return;
+      e.preventDefault();
+      this._zoom(Math.exp(-Math.min(100, Math.max(-100, e.deltaY)) * .0025), ...this._at(e.clientX, e.clientY));
+      this._keep();
+    }, { passive: false });
+    map.addEventListener('pointerdown', e => {
+      if (!solid() || e.button) return;
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fingers.size > 1) { from = null; turned = true; for (const id of fingers.keys()) map.setPointerCapture(id); }   // i prst na světle, ať se neotevřou jeho podrobnosti
+    }, true);
+    map.addEventListener('pointerdown', e => { if (fingers.size > 1) return; turned = false; from = solid() && !e.button ? { x: e.clientX, y: e.clientY, pan: e.shiftKey && this._zooms, yaw: this._turn?.yaw ?? this._yaw ?? 0, pitch: this._turn?.pitch ?? 48 } : null; });
     map.addEventListener('pointermove', e => {
+      const held = fingers.get(e.pointerId), was = pinch();
+      if (held) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (held && was) {
+        const now = pinch(), box = map.getBoundingClientRect();
+        this._zoom(now.d / was.d, ...this._at(now.x, now.y));
+        return void this._pan((now.x - was.x) / box.width, (now.y - was.y) / box.height);
+      }
       if (!from) return;
+      if (from.pan && held) { const box = map.getBoundingClientRect(); turned = true; map.setPointerCapture(e.pointerId); return void this._pan((e.clientX - held[0]) / box.width, (e.clientY - held[1]) / box.height); }
       const dx = e.clientX - from.x, dy = e.clientY - from.y;
       if (!turned) {
         if (Math.hypot(dx, dy) < 8) return;
@@ -464,16 +498,33 @@ class NexysUmbrelaCard extends HTMLElement {
         map.setPointerCapture(e.pointerId);   // tlačítko pod prstem tím ztratí podržení i klepnutí
       }
       const yaw = ((from.yaw - dx * .4 + 180) % 360 + 360) % 360 - 180;
-      this._view3({ yaw: Math.round(yaw * 2) / 2, pitch: e.pointerType === 'touch' ? from.pitch : Math.round(Math.min(80, Math.max(28, from.pitch + dy * .25))) });
+      this._view3({ ...this._turn, yaw: Math.round(yaw * 2) / 2, pitch: e.pointerType === 'touch' ? from.pitch : Math.round(Math.min(80, Math.max(28, from.pitch + dy * .25))) });
     });
     // Klepnutí, které tažení ukončí, nic nepřepne; to další už ano
-    const end = () => { if (from && turned) { this._keep(); setTimeout(() => { turned = false; }, 60); } from = null; };
+    const end = e => { const two = fingers.size > 1; fingers.delete(e.pointerId); if ((from || two) && turned) { this._keep(); setTimeout(() => { turned = false; }, 60); } from = null; };
     map.addEventListener('pointerup', end);
     map.addEventListener('pointercancel', end);
     map.addEventListener('click', e => { if (turned) { turned = false; e.stopPropagation(); e.preventDefault(); } }, true);
     map.addEventListener('dblclick', e => { if (solid() && !e.target.closest('button')) { this._view3(null); this._keep(); } });
   }
-  _view3(turn) { this._turn = turn; this._frame?.contentWindow?.postMessage({ umbrela: true, turn }, '*'); }
+  // Místo na mapě od jejího středu, v dílech šířky a výšky; přiblížení počítá stejně i stránka radaru
+  _at(x, y) { const box = this.shadowRoot.querySelector('.map').getBoundingClientRect(); return [(x - box.left) / box.width - .5, (y - box.top) / box.height - .5]; }
+  _zoom(much, x = 0, y = 0) {
+    const t = this._turn || { yaw: this._yaw ?? 0, pitch: 48 }, a = t.zoom || 1, z = Math.min(5, Math.max(1, a * much));
+    this._turn = { yaw: t.yaw, pitch: t.pitch, zoom: z, x: x - (x - (t.x || 0)) * z / a, y: y - (y - (t.y || 0)) * z / a };
+    this._pan(0, 0);
+  }
+  _pan(x, y) {
+    const t = this._turn, z = t?.zoom || 1, most = (z - 1) / 2, fit = v => Math.min(most, Math.max(-most, v));
+    if (!t) return;
+    this._view3(z < 1.02 ? { yaw: t.yaw, pitch: t.pitch } : { ...t, x: fit((t.x || 0) + x), y: fit((t.y || 0) + y) });
+  }
+  _view3(turn) { this._turn = turn; this._tools(); this._frame?.contentWindow?.postMessage({ umbrela: true, turn }, '*'); }
+  _tools() {
+    const box = this.shadowRoot.querySelector('.zoom');
+    box.hidden = !(this._get('solid') && this._solid && this._zooms);
+    box.querySelector('.back').hidden = !this._turn;
+  }
   _keep() {
     try { const key = `nexysUmbrelaTurn.${this._radar}`; if (this._turn) localStorage.setItem(key, JSON.stringify(this._turn)); else localStorage.removeItem(key); } catch (_) { /* bez paměti */ }
   }
@@ -594,6 +645,7 @@ class NexysUmbrelaCard extends HTMLElement {
     if (!this._frame || e.source !== this._frame.contentWindow || !e.data?.umbrela) return;
     if (e.data.hello) {
       this._solid = e.data.solid === true;
+      this._zooms = e.data.zooms === true;
       try { const t = JSON.parse(localStorage.getItem(`nexysUmbrelaTurn.${this._radar}`)); this._turn = Number.isFinite(t?.yaw) && Number.isFinite(t?.pitch) ? t : null; } catch (_) { this._turn = null; }
       this._send();
       if (this._turn) this._view3(this._turn);
@@ -619,6 +671,7 @@ class NexysUmbrelaCard extends HTMLElement {
     const view = {}, dot = this._config.dot, height = Math.min(100, Math.max(20, Number(this._get('height')) || DEFAULTS.height));
     for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights', 'solid']) view[k] = this._get(k);
     this.shadowRoot.querySelector('.map').classList.toggle('solid', !!(view.solid && this._solid));
+    this._tools();
     view.dim = this._dim();
     this._spots();
     if (Array.isArray(dot) && dot.length === 3) view.dot = '#' + dot.map(v => Math.min(255, Math.max(0, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
@@ -692,7 +745,7 @@ const LABELS = {
   lights: 'Stav světel, televize a dalších prvků', dim: 'Tmavnutí mapy', dim_lux: 'Úplně světlá mapa od', climate: 'Hodnoty místnosti',
 };
 const HELP = {
-  solid: 'Tažením do stran mapu otočíš, dvojím klepnutím na podlahu ji srovnáš. Popisky, zóny i klepnutí na světla fungují stejně jako v pohledu shora.',
+  solid: 'Tažením do stran mapu otočíš, tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl přiblížíš, dvojím klepnutím na podlahu obnovíš původní pohled. Popisky, zóny i klepnutí na světla fungují stejně jako v pohledu shora.',
   dim_lux: 'Čím méně luxů, tím tmavší mapa. Čidlo vybereš v nastavení integrace v Hodnotách místnosti nad mapou, bez něj se mapa řídí stropním světlem.',
 };
 const pick = (...options) => ({ select: { mode: 'dropdown', options: options.map(([value, label]) => ({ value, label })) } });
