@@ -20,10 +20,11 @@ import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, SILENCE_SECONDS
+from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, SILENCE_SECONDS, VERSION
 from .discovery import async_relocate, async_whois
 from .plan import complete, devices, match, revision, seats, title, zone_names
 
@@ -34,6 +35,7 @@ SURE = "sensor/LD6001A - pocet osob jiste"
 ORIENTATION = "select/Radar - orientace mapy"
 # otisk výkresu|obsazené zóny|obsazená sezení, nebo otisk|? když radar mlčí
 BUSY = "text_sensor/Obsazena mista"
+FIRMWARE = "text_sensor/Verze firmware"
 SIDES = {"u": "nahoru", "d": "dolu", "l": "vlevo", "r": "vpravo"}
 DRAWN = ("number/Mistnost - ", "number/Zona ", "switch/Zona ", BUSY, ORIENTATION)
 NEEDED = {COUNT, ORIENTATION, *(f"number/Mistnost - {s}" for s in SIDES.values())}
@@ -272,11 +274,27 @@ class Radar:
         self.states[key] = value
         if changed and key == BUSY:
             self._take_busy(str(value))
+        elif changed and key == FIRMWARE and value:
+            self._take_version(str(value))
         if not self.online and NEEDED <= self.states.keys():
             self._ready.set()
             self._set_online(True)
         elif changed and self.online and not key.startswith(("sensor/Uptime", "sensor/WiFi", "sensor/Teplota", "sensor/LD6001A - RX", "sensor/LD6001A - platne")):
             self._changed()
+
+    @property
+    def firmware(self) -> str:
+        """Verze na stránce zařízení."""
+        return f"{self.version or '?'} (integrace {VERSION})"
+
+    @callback
+    def _take_version(self, version: str) -> None:
+        """Po nahrání nového firmwaru přepíše verzi i bez restartu Home Assistantu."""
+        self.version = version
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
+            if device.sw_version != self.firmware:
+                registry.async_update_device(device.id, sw_version=self.firmware)
 
     @callback
     def _take_busy(self, text: str) -> None:

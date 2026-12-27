@@ -69,13 +69,14 @@ class Release:
         """Zeptá se GitHubu na poslední vydání. Bez internetu zůstane, co se vědělo."""
         tag = None
         try:
+            # Přesměruje na stránku posledního vydání. API má limit 60 dotazů za hodinu na celou domácnost.
             async with async_get_clientsession(self._hass).get(
-                f"https://api.github.com/repos/{REPOSITORY}/releases/latest", timeout=ClientTimeout(total=15)
+                f"https://github.com/{REPOSITORY}/releases/latest", allow_redirects=False, timeout=ClientTimeout(total=15)
             ) as answer:
-                tag = (await answer.json()).get("tag_name") if answer.status == 200 else None
+                tag = answer.headers.get("Location", "").rpartition("/releases/tag/")[2]
             if numbers(tag):
                 self.latest = tag.removeprefix("v")
-        except (ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+        except (ClientError, asyncio.TimeoutError):
             pass
         self.refresh()
         if self.newer and (again or self._told != self.latest):

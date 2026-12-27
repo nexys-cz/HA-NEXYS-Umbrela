@@ -6,7 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN, VERSION
+from .const import DOMAIN
 from .radar import Radar
 from .release import Release
 
@@ -25,7 +25,7 @@ class UmbrelaEntity(Entity):
             name=radar.entry.title,
             manufacturer="NEXYS",
             model="Umbrela",
-            sw_version=f"{radar.version or '?'} (integrace {VERSION})",
+            sw_version=radar.firmware,
             configuration_url=f"http://{radar.host}/radar",
         )
 
