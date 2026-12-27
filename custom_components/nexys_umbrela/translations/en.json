@@ -97,11 +97,24 @@
       "people_seen": {
         "name": "People seen by radar",
         "unit_of_measurement": "people"
+      },
+      "integration_version": {
+        "name": "Integration version"
+      },
+      "integration_source": {
+        "name": "Integration source",
+        "state": {
+          "hacs": "GitHub via HACS",
+          "manual": "Manual install"
+        }
       }
     },
     "binary_sensor": {
       "occupied": {
         "name": "Occupied"
+      },
+      "integration_update": {
+        "name": "Integration update"
       }
     }
   },

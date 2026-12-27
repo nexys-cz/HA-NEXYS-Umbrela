@@ -14,11 +14,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv, device_registry as dr, discovery_flow
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_AREA, CONF_MAC, DOMAIN, SCAN_HOURS, VERSION
+from .const import CONF_AREA, CONF_MAC, DOMAIN, RELEASE_HOURS, SCAN_HOURS, VERSION
 from .discovery import async_relocate, async_scan
 from .radar import Radar, places_store
+from .release import Release
 from .websocket import async_register
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -30,7 +32,8 @@ type UmbrelaConfigEntry = ConfigEntry[Radar]
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Karta s mapou a hledání dalších radarů."""
-    hass.data[DOMAIN] = {}
+    release = Release(hass)
+    hass.data[DOMAIN] = {"release": release}
     async_register(hass)
     card = Path(__file__).parent / "www" / "nexys-umbrela-card.js"
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(card), False)])
@@ -48,6 +51,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.async_create_background_task(look(), "nexys_umbrela hledani")
     async_track_time_interval(hass, look, timedelta(hours=SCAN_HOURS), cancel_on_shutdown=True)
+    hass.async_create_background_task(release.async_check(), "nexys_umbrela verze")
+    async_track_time_interval(hass, release.async_check, timedelta(hours=RELEASE_HOURS), cancel_on_shutdown=True)
+    # HACS se může načíst až po této integraci
+    async_at_started(hass, release.refresh)
     return True
 
 

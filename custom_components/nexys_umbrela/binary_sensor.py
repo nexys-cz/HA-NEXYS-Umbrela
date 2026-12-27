@@ -8,8 +8,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
-from .entity import UmbrelaEntity
+from .const import DOMAIN, VERSION
+from .entity import ReleaseEntity, UmbrelaEntity
 from .plan import title
 from .radar import COUNT, Radar
 
@@ -70,7 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddCon
         if new:
             add(new)
 
-    add([RoomSensor(radar, "occupied")])
+    add([RoomSensor(radar, "occupied"), UpdateSensor(radar, hass.data[DOMAIN]["release"], "integration_update")])
     follow()
     entry.async_on_unload(radar.listen(follow))
 
@@ -89,6 +89,22 @@ class RoomSensor(_Occupancy):
         """Alespoň jedna osoba."""
         count = self.radar.count(COUNT)
         return None if count is None else count > 0
+
+
+class UpdateSensor(ReleaseEntity, BinarySensorEntity):
+    """Je na GitHubu novější verze integrace?"""
+
+    _attr_device_class = BinarySensorDeviceClass.UPDATE
+
+    @property
+    def is_on(self) -> bool | None:
+        """Neznámé, dokud GitHub neodpoví."""
+        return self.release.newer
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | None]:
+        """Obě verze."""
+        return {"installed_version": VERSION, "latest_version": self.release.latest}
 
 
 class _Drawn(_Occupancy):

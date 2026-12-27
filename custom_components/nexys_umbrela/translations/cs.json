@@ -97,11 +97,24 @@
       "people_seen": {
         "name": "Osob vidí radar",
         "unit_of_measurement": "osob"
+      },
+      "integration_version": {
+        "name": "Verze integrace"
+      },
+      "integration_source": {
+        "name": "Zdroj integrace",
+        "state": {
+          "hacs": "GitHub přes HACS",
+          "manual": "Ruční instalace"
+        }
       }
     },
     "binary_sensor": {
       "occupied": {
         "name": "Obsazeno"
+      },
+      "integration_update": {
+        "name": "Aktualizace integrace"
       }
     }
   },

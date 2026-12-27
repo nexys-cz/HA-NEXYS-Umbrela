@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .entity import UmbrelaEntity
+from .const import DOMAIN, REPOSITORY, VERSION
+from .entity import ReleaseEntity, UmbrelaEntity
 from .radar import COUNT, SURE, Radar
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
     """Přidá počty osob."""
-    add([PeopleSensor(entry.runtime_data, "people", COUNT), PeopleSensor(entry.runtime_data, "people_seen", SURE)])
+    radar, release = entry.runtime_data, hass.data[DOMAIN]["release"]
+    add([
+        PeopleSensor(radar, "people", COUNT),
+        PeopleSensor(radar, "people_seen", SURE),
+        VersionSensor(radar, release, "integration_version"),
+        SourceSensor(radar, release, "integration_source"),
+    ])
 
 
 class PeopleSensor(UmbrelaEntity, SensorEntity):
@@ -30,3 +37,24 @@ class PeopleSensor(UmbrelaEntity, SensorEntity):
     def native_value(self) -> int | None:
         """Hodnota z radaru."""
         return self.radar.count(self._source)
+
+
+class VersionSensor(ReleaseEntity, SensorEntity):
+    """Verze integrace, která právě běží."""
+
+    _attr_icon = "mdi:tag-outline"
+    _attr_native_value = VERSION
+
+
+class SourceSensor(ReleaseEntity, SensorEntity):
+    """Odkud integrace je."""
+
+    _attr_icon = "mdi:github"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["hacs", "manual"]
+    _attr_extra_state_attributes = {"repository": f"https://github.com/{REPOSITORY}"}
+
+    @property
+    def native_value(self) -> str:
+        """HACS, nebo ruční instalace."""
+        return self.release.source
