@@ -5,7 +5,7 @@
 const ONLY_MAP = "location.search==='?mapa'";
 // Nastavení každé karty; v konfiguraci je jen to, co se od těchto hodnot liší
 const DEFAULTS = {
-  theme: 'auto', background: 'radar', height: 75, solid: false,
+  theme: 'auto', background: 'radar', height: 75, solid: false, around: 50,
   heading: true, counts: true, furniture: true, names: true, access: true, zones: 'all', openings: true, grid: true, sizes: true, sensor: true, trails: true, history: true,
   lights: true, dim: 'lux', dim_lux: 100, climate: true,
 };
@@ -15,9 +15,13 @@ const OWN_DOT = [70, 216, 198];
 // k přihlášení do Home Assistantu se nedostane a do sítě nemusí: na dotazy odpovídá tahle část.
 function inPage(theme) {
   let data = null, max = 600, view = {}, have;
+  // Vlastní jas okolí platí i na pozadí Home Assistanta
+  const tinted = () => (view.around ?? 50) !== 50;
   // Co stránka kreslí, jde po částech vypnout. Když některá část v jiné verzi stránky chybí, nakreslí se vše.
   const show = () => {
     document.documentElement.classList.toggle('see-through', view.background === 'ha');
+    document.documentElement.classList.toggle('tinted', tinted());
+    try { aura = view.around ?? 50; } catch (_) { /* stránka před 0.9.18 */ }
     document.documentElement.classList.toggle('no-counts', view.counts === false);
     try { trailToggle.checked = view.trails !== false; } catch (_) { /* beze stop */ }
   };
@@ -25,6 +29,8 @@ function inPage(theme) {
   let devs = {}, baked = null, spots = '';
   const still = matchMedia('(prefers-reduced-motion: reduce)'), WHITE = [255, 224, 184];
   const isTv = it => !it.lk && artOf(it) === 'tv';
+  // Monitor a notebook: svítí obrazovka, ale klepnutí nepřepíná, zásuvka by vypnula běžící počítač
+  const isScreen = it => !it.lk && ['monitor', 'laptop'].includes(artOf(it));
   const isHeat = it => !it.lk && artOf(it) === 'radiator', HOT = [255, 112, 40];
   // LED u nábytku (stránka od verze 0.9.17) je světlo navíc, má číslo kusu s písmenem l
   const linked = () => view.lights === false ? [] : R().items.filter(i => i.t === 'F').flatMap(i => [...(devs[i.id] ? [i] : []), ...(i.le && devs[i.id + 'l'] && typeof ledOf === 'function' ? [ledOf(i, R())] : [])]);
@@ -101,6 +107,8 @@ function inPage(theme) {
   };
   let facingYaw = null;
   const darkness = list => typeof view.dim === 'number' ? view.dim : view.dim !== false && list.some(i => i.lk === 1) ? 1 : 0;
+  // Šero kolem místnosti: s rozsvíceným stropním světlem není
+  const evening = list => typeof view.dim === 'number' ? view.dim : list.some(i => i.lk === 1 && devs[i.id].on) ? 0 : darkness(list);
   // Štítek s hodnotou, drží se uvnitř mapy
   const plate = (label, x, y, x1, x2) => {
     ctx.save(); ctx.font = '700 11px system-ui,sans-serif';
@@ -108,6 +116,24 @@ function inPage(theme) {
     x = Math.max(x1 + half, Math.min(x2 - half, x));
     ctx.beginPath(); ctx.roundRect(x - half, y - 8, 2 * half, 16, 5); ctx.fillStyle = '#0b1727cc'; ctx.fill(); ctx.restore();
     text(label, x, y, '#ecf4ff', 11);
+    return [x - half, x + half, y - 8, y + 8];
+  };
+  // Klepnutí na nábytek ovládá jeho LED. Má-li kus i vlastní entitu, zůstane jí štítek s hodnotou, bez štítku pravá třetina.
+  // U televize je to obráceně: klepnutí patří televizi a LED má pravou třetinu. Obdélníky jsou [x1, x2, y1, y2].
+  const whole = (a, b) => a && b ? [Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])] : a || b;
+  const share = (list, places, tags) => {
+    const third = ([x1, x2, y1, y2]) => [x1 + (x2 - x1) * 2 / 3, x2, y1, y2], out = new Map();
+    for (const it of list) {
+      const own = String(it.id);
+      if (own.endsWith('l')) {
+        const piece = list.find(i => String(i.id) === own.slice(0, -1)), all = whole(places.get(it.id), places.get(Number(own.slice(0, -1))));
+        out.set(it.id, all && piece && isTv(piece) ? third(all) : all);
+      } else {
+        const e = places.get(it.id), led = list.some(i => String(i.id) === own + 'l');
+        out.set(it.id, e && led && !isTv(it) ? tags.get(it.id) || third(e) : e);
+      }
+    }
+    return out;
   };
   const told = (it, d) => d.label && !(d.auto && (it.lk === 4 || view.names === false)) ? d.label : '';
   const said = it => [devs[it.id], devs[it.id + 'c']].filter(d => d?.label && !(d.auto && view.names === false)).map(d => d.label).join(' · ');
@@ -120,9 +146,10 @@ function inPage(theme) {
     const list = linked();
     for (const it of list) {
       const d = devs[it.id];
-      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it)) out.tv[it.id] = d.on; else if (isHeat(it)) out.heat[it.id] = d.on;
+      if (it.lk) { if (d.on) out.lights[it.id] = { rgb: d.rgb || WHITE, level: d.level }; } else if (isTv(it) || isScreen(it)) out.tv[it.id] = d.on; else if (isHeat(it)) out.heat[it.id] = d.on;
     }
     out.dark = darkness(list);
+    out.dusk = evening(list);
     for (const it of wins()) {
       if (devs[it.id]?.ok) out.open[it.id] = devs[it.id].on;
       const blind = devs[it.id + 'c'];
@@ -142,13 +169,12 @@ function inPage(theme) {
       if (label) plate(label, (e[0] + e[1]) / 2, (e[2] + e[3]) / 2, 0, w);
       add(devs[it.id + 'c'] ? it.id + 'c' : it.id, e, false);
     }
-    for (const it of linked()) {
-      const e = seen(places.get(it.id));
-      if (!e) continue;
-      const label = told(it, devs[it.id]);
-      if (label) plate(label, (e[0] + e[1]) / 2, Math.min(at.height - 9, e[3] + 8), 0, w);
-      add(it.id, e, !!(it.lk || isTv(it)));
+    const list = linked(), tags = new Map();
+    for (const it of list) {
+      const e = seen(places.get(it.id)), label = told(it, devs[it.id]);
+      if (e && label) tags.set(it.id, plate(label, (e[0] + e[1]) / 2, Math.min(at.height - 9, e[3] + 8), 0, w));
     }
+    for (const [id, e] of share(list, places, tags)) if (seen(e)) add(id, e, list.some(i => i.id === id && (i.lk || isTv(i))));
     tell(now);
     const yaw = D3.yaw();
     if (yaw !== facingYaw) { facingYaw = yaw; send({ yaw }); }
@@ -159,10 +185,13 @@ function inPage(theme) {
     const key = JSON.stringify([w, h, b, light, view.dim, view.lights, list.map(i => [i, devs[i.id]])]);
     if (baked?.key === key) return baked;
     const layer = () => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); const x = c.getContext('2d'); x.beginPath(); x.rect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); x.clip(); return [c, x]; };
-    const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : .4 + .6 * devs[i.id].level;
+    const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : i.lk === 4 ? .15 + .85 * devs[i.id].level : .4 + .6 * devs[i.id].level;
+    // LED má sytější barvu a silnější záři, ať je při plném jasu dobře vidět
+    const tone = i => { const c = devs[i.id].rgb || WHITE; return i.lk === 4 && light ? c.map(v => Math.max(0, Math.round(255 - (255 - v) * 1.6))) : c; };
     baked = { key, list, colour: null, shade: null };
     // Číslo = tma podle luxů. Jinak jen podle hlavního světla, pásek nebo lampa sami místnost neosvítí.
     const dark = darkness(list);
+    try { dusk = evening(list); } catch (_) { /* stránka před 0.9.18 */ }
     if (dark > 0) {
       const [c, x] = layer(); baked.shade = c;
       x.fillStyle = light ? `rgba(24,24,28,${.15 * dark})` : `rgba(0,0,0,${.24 * dark})`; x.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
@@ -173,7 +202,7 @@ function inPage(theme) {
       const [c, x] = layer(); baked.colour = c;
       x.globalCompositeOperation = 'lighter';
       for (const i of hot) shine(x, { ...i, lk: 4, lr: 55 }, o, b, a => `rgba(${HOT},${(a * (light ? .55 : .5)).toFixed(3)})`);
-      for (const i of on) if (i.lk) shine(x, i, o, b, a => `rgba(${devs[i.id].rgb || WHITE},${(a * strength(i) * (light ? .5 : .42) * (i.lk === 1 ? .55 : 1)).toFixed(3)})`);
+      for (const i of on) if (i.lk) shine(x, i, o, b, a => `rgba(${tone(i)},${(a * strength(i) * (i.lk === 4 ? .85 : light ? .5 : .42) * (i.lk === 1 ? .55 : 1)).toFixed(3)})`);
     }
     return baked;
   };
@@ -196,6 +225,17 @@ function inPage(theme) {
           for (let n = 0; n < 5; n++) g.addColorStop(n / 4, `rgb(${colourAt(n)})`);
           ctx.fillStyle = g; ctx.fillRect(1.5, top + 1, W - 3, thick);
         });
+      } else if (isScreen(it)) {
+        if (!d.on) continue;
+        const back = typeof screenBack === 'function' && screenBack(it, o) || backOf(it, o, null) || 1, lap = artOf(it) === 'laptop';
+        facing(it, back, (W, H) => {
+          const y0 = H * (lap ? .08 : .5), thick = Math.max(4, H * .2), far = Math.max(26, W * .9), f = ctx.createRadialGradient(W / 2, y0 + thick, 0, W / 2, y0 + thick, far);
+          f.addColorStop(0, 'rgba(70,150,255,.6)'); f.addColorStop(.5, 'rgba(70,150,255,.2)'); f.addColorStop(1, 'rgba(70,150,255,0)');
+          ctx.beginPath(); ctx.arc(W / 2, y0 + thick, far, 0, Math.PI); ctx.fillStyle = f; ctx.fill();
+          const g = ctx.createLinearGradient(0, 0, W, 0);
+          g.addColorStop(0, 'rgb(59,130,246)'); g.addColorStop(.5, 'rgb(34,211,238)'); g.addColorStop(1, 'rgb(168,85,247)');
+          ctx.fillStyle = g; ctx.fillRect(0, y0, W, thick);
+        });
       } else if (isHeat(it)) {
         // Kreslí se znovu i studené, protože bývá schované pod gaučem nebo stolem
         ctx.save(); ctx.translate(x, y); ctx.rotate((it.a || 0) * Math.PI / 180);
@@ -211,7 +251,7 @@ function inPage(theme) {
         } else {
           if (typeof lampBadge === 'function') {
             const [r, g, bl] = d.rgb || WHITE;
-            lampBadge(it, x, y, c, 'rgb(255,255,255)', r * .3 + g * .59 + bl * .11 > 110 ? 'rgb(48,36,16)' : 'rgb(255,255,255)');
+            lampBadge(it, x, y, c, 'rgb(255,255,255)', r * .3 + g * .59 + bl * .11 > 110 ? 'rgb(48,36,16)' : 'rgb(255,255,255)', [r, g, bl]);
             continue;
           }
           const r = Math.max(5, Math.min(it.s, it.h) * k * .28);
@@ -225,13 +265,17 @@ function inPage(theme) {
       const g = openingPx(it), label = said(it);
       if (label) plate(label, (g.x1 + g.x2) / 2 + g.nx * 26, (g.y1 + g.y2) / 2 + g.ny * 26, b.x1, b.x2);
     }
+    const tags = new Map();
     for (const it of list) {
       const label = told(it, devs[it.id]);
       if (!label) continue;
       const q = boxOf([it]), low = b.y1 + (q.y + q.h) * k + 9, y = low < b.y2 - 8 ? low : b.y1 + q.y * k - 9;
-      plate(label, b.x1 + (q.x + q.s / 2) * k, y, b.x1, b.x2);
+      tags.set(it.id, plate(label, b.x1 + (q.x + q.s / 2) * k, y, b.x1, b.x2));
     }
-    const at = canvas.getBoundingClientRect(), now = list.map(it => { const q = boxOf([it]); return [it.id, Math.round(at.left + b.x1 + q.x * k), Math.round(at.top + b.y1 + q.y * k), Math.round(q.s * k), Math.round(q.h * k), !!(it.lk || isTv(it))]; });
+    const at = canvas.getBoundingClientRect(), now = [], places = new Map();
+    for (const it of o.items) if (it.t === 'F') { const q = boxOf([it]); places.set(it.id, [b.x1 + q.x * k, b.x1 + (q.x + q.s) * k, b.y1 + q.y * k, b.y1 + (q.y + q.h) * k]); }
+    for (const it of list) if (!places.has(it.id)) { const q = boxOf([it]); places.set(it.id, [b.x1 + q.x * k, b.x1 + (q.x + q.s) * k, b.y1 + q.y * k, b.y1 + (q.y + q.h) * k]); }
+    for (const [id, [x1, x2, y1, y2]] of share(list, places, tags)) now.push([id, Math.round(at.left + x1), Math.round(at.top + y1), Math.round(x2 - x1), Math.round(y2 - y1), list.some(i => i.id === id && !!(i.lk || isTv(i)))]);
     for (const it of holes) {
       const g = openingPx(it), x = Math.min(g.x1, g.x2, g.x1 + g.nx * 16), y = Math.min(g.y1, g.y2, g.y1 + g.ny * 16);
       now.push([devs[it.id + 'c'] ? it.id + 'c' : it.id, Math.round(at.left + x), Math.round(at.top + y), Math.round(Math.abs(g.x2 - g.x1) || 16), Math.round(Math.abs(g.y2 - g.y1) || 16), false]);
@@ -262,7 +306,7 @@ function inPage(theme) {
       const { arc, fillRect } = ctx;
       ctx.arc = function (x, y, size, ...a) { if (!(radar && view.sensor === false && size === 7)) arc.call(this, x, y, size, ...a); };
       ctx.fillRect = function (x, y, w, h) {
-        if (view.background === 'ha' && !x && !y) this.clearRect(x, y, w, h); else fillRect.call(this, x, y, w, h);
+        if (view.background === 'ha' && !tinted() && !x && !y) this.clearRect(x, y, w, h); else fillRect.call(this, x, y, w, h);
       };
     } catch (_) { /* značka i pozadí zůstanou */ }
   };
@@ -637,7 +681,7 @@ class NexysUmbrelaCard extends HTMLElement {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.title = 'Mapa místnosti s polohou osob';
-    frame.srcdoc = html.replace(ONLY_MAP, 'true').replace('<head>', () => `<head><script>(${inPage})(${JSON.stringify(this._theme)})</script><style>body.only main>:not(.layout),.no-counts .summary{display:none!important}.see-through body.only,.see-through .panel{background:none!important}</style>`);
+    frame.srcdoc = html.replace(ONLY_MAP, 'true').replace('<head>', () => `<head><script>(${inPage})(${JSON.stringify(this._theme)})</script><style>body.only main>:not(.layout),.no-counts .summary{display:none!important}.see-through body.only,.see-through .panel,.see-through:not(.tinted) .canvas-wrap{background:none!important}</style>`);
     frame.style.colorScheme = this._theme;
     this._frame = frame;
     this.shadowRoot.querySelector('.map').append(frame);
@@ -670,7 +714,7 @@ class NexysUmbrelaCard extends HTMLElement {
   _send() {
     if (!this._frame?.contentWindow || !this._scene || !this._people) return;
     const view = {}, dot = this._config.dot, height = Math.min(100, Math.max(20, Number(this._get('height')) || DEFAULTS.height));
-    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights', 'solid']) view[k] = this._get(k);
+    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights', 'solid', 'around']) view[k] = this._get(k);
     this.shadowRoot.querySelector('.map').classList.toggle('solid', !!(view.solid && this._solid));
     this._tools();
     view.dim = this._dim();
@@ -740,12 +784,13 @@ class NexysUmbrelaCard extends HTMLElement {
 }
 // Nastavení karty
 const LABELS = {
-  radar: 'Radar', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', solid: '3D pohled', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
+  radar: 'Radar', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', solid: '3D pohled', around: 'Jas okolí místnosti', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
   heading: 'Nadpis', counts: 'Počet osob', furniture: 'Nábytek', names: 'Popisky nábytku', access: 'Kudy se sedá a opěradla', zones: 'Zóny', openings: 'Dveře a okna', grid: 'Mřížka',
   sizes: 'Rozměry místnosti', sensor: 'Značka radaru', trails: 'Stopy pohybu', history: 'Historie příchodů a odchodů',
   lights: 'Stav světel, televize a dalších prvků', dim: 'Tmavnutí mapy', dim_lux: 'Úplně světlá mapa od', climate: 'Hodnoty místnosti',
 };
 const HELP = {
+  around: 'Jak světlé je pozadí kolem místnosti, 50 je běžné. Ve světlém vzhledu samo ztmavne, když je v místnosti šero.',
   solid: 'Tažením do stran mapu otočíš, tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl přiblížíš, dvojím klepnutím na podlahu obnovíš původní pohled. Popisky, zóny i klepnutí na světla fungují stejně jako v pohledu shora.',
   dim_lux: 'Čím méně luxů, tím tmavší mapa. Čidlo vybereš v nastavení integrace v Hodnotách místnosti nad mapou, bez něj se mapa řídí stropním světlem.',
 };
@@ -786,6 +831,7 @@ class NexysUmbrelaCardEditor extends HTMLElement {
         onOff('solid'),
         { name: 'theme', selector: pick(['auto', 'Podle Home Assistanta'], ['light', 'Světlé'], ['dark', 'Tmavé']) },
         { name: 'background', selector: pick(['radar', 'Jako na webu radaru'], ['ha', 'Jako ostatní karty v Home Assistantu']) },
+        { name: 'around', selector: { number: { min: 0, max: 100, step: 5, mode: 'slider' } } },
         { name: 'dot', selector: { color_rgb: {} } },
         { name: 'height', selector: { number: { min: 20, max: 100, step: 5, mode: 'slider', unit_of_measurement: '%' } } },
       ] },

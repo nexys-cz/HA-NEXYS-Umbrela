@@ -1,5 +1,15 @@
 # Změny
 
+## 0.8.4
+
+- **Klepnutím na nábytek ovládáš jeho LED.** Podržení ukáže podrobnosti. Má-li kus i vlastní entitu, otevřeš ji klepnutím na štítek s hodnotou. U televize dál ovládáš televizi a LED má pravou třetinu.
+- **Monitor a notebook** se na mapě rozsvítí, když je propojená entita zapnutá. Klepnutí jen otevře podrobnosti, aby zásuvka omylem nevypnula počítač.
+- **Jas okolí místnosti:** nová volba ve Vzhledu karty. Světlé pozadí už tolik nesvítí a v šeru ztmavne spolu s místností.
+- Světla jsou na mapě lépe vidět: mají obrys, a když svítí, i záři kolem. LED pásky a podsvícení září silněji a je na nich víc znát nastavený jas.
+- Mapa ukazuje novinky ze stránky radaru: barvu dveří, počet dveří u skříně a linky a madla skříní, komod a linky.
+
+Novinky potřebují v radaru program 0.9.18.
+
 ## 0.8.3
 
 - **LED podsvícení nábytku:** kusu, u kterého ho na stránce radaru zaškrtneš, se v nastavení integrace nabídne vlastní světlo. Mapa pak ukáže jeho barvu a jas a klepnutím ho zapneš.

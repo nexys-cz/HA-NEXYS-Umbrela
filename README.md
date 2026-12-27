@@ -78,6 +78,6 @@ Stránku i data předává Home Assistant, takže mapa funguje i zvenku a radar 
 
 ## Co radar potřebuje
 
-- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14, pro výšky, barvu místnosti a výchozí stav dveří 0.9.15, pro přiblížení 3D mapy, schody, vzor podlahy a barvu každé stěny 0.9.16, pro LED podsvícení nábytku, Kallax, poličky a druhou barvu nábytku 0.9.17
+- program Umbrela s částmi `web_server` a `api` verze aspoň 0.8.9, pro čidla sezení a zón aspoň 0.9.8, pro světla 0.9.9, pro zaškrtávání prvků k propojení 0.9.10, pro okna 0.9.11, pro dveře a druh stínění 0.9.13, pro 3D pohled a barvy nábytku 0.9.14, pro výšky, barvu místnosti a výchozí stav dveří 0.9.15, pro přiblížení 3D mapy, schody, vzor podlahy a barvu každé stěny 0.9.16, pro LED podsvícení nábytku, Kallax, poličky a druhou barvu nábytku 0.9.17, pro jas okolí, barvu dveří a počet dveří u skříně 0.9.18
 - `api` bez šifrování. Se šifrováním se radar přidá jen tehdy, když se v síti ohlásí sám.
 - vlastní IP adresu. Do dalšího radaru proto nenahrávej nastavení s `use_address` prvního radaru.
