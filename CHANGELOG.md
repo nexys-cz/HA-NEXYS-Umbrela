@@ -1,5 +1,12 @@
 # Změny
 
+## 0.9.1
+
+- **Výchozí 3D pohled místnosti:** nastavíš ho jednou na stránce radaru v Upravit místnost a karta v něm mapu ve 3D otevře taky. Pohled uložený přímo v kartě má přednost.
+- **Oprava:** ve 3D se u dalších místností kreslila tlačítka − a + dvakrát přes sebe.
+
+Výchozí pohled místnosti umí radar od programu 0.11.3. Zbytek funguje i se starším.
+
 ## 0.9.0
 
 - **Místnosti:** jedna Umbrela může mít v Home Assistantu víc místností. Založíš a nakreslíš je na stránce radaru, zaškrtneš Zobrazit v Home Assistantu a do minuty se objeví samy.

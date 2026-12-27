@@ -332,11 +332,15 @@ function inPage(theme) {
   const solid = () => { try { return v3; } catch (_) { return false; } };
   // Kreslí se úsporně: 30× za sekundu, když se někdo hýbe, v klidu jen 2× (stopy pomalu mizí)
   let drawn = 0;
+  // Výchozí 3D pohled místnosti uložený v radaru (od programu 0.11.3). Pošle se, jen když je jiný.
+  let sight = null, sent = 'null';
+  const tellSight = () => { try { if (sight === saved.w3) return; sight = saved.w3; const t = JSON.stringify(sight || null); if (t !== sent) { sent = t; send({ sight: sight || null }); } } catch (_) { /* starší stránka */ } };
   const moving = () => { try { return solid() && D3.busy || [...people.values()].some(p => Math.hypot(p.tx - p.x, p.ty - p.y) > .01); } catch (_) { return true; } };
   const frame = window.requestAnimationFrame.bind(window), next = work => frame(time => {
     if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (moves() ? 80 : playing() && !solid() ? 110 : 500) && !moving())) return void next(work);
     drawn = time;
     try { work(time); } catch (_) { next(work); }
+    tellSight();
   });
   window.requestAnimationFrame = next;
   // Barva osob a stop; stránka ji má pro tmavý a světlý vzhled
@@ -393,7 +397,7 @@ class NexysUmbrelaCard extends HTMLElement {
     if (same) return void this._apply();   // stejný radar: mapa běží dál, jen se změní vzhled
     this._stop();
     // Jiná místnost: nic z té předchozí nesmí zůstat
-    this._scene = this._people = this._radar = this._places = this._turn = this._yaw = undefined;
+    this._scene = this._people = this._radar = this._places = this._turn = this._yaw = this._sight = undefined;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
       ha-card{--bg:#1a1b1e;--fg:#e6e7ea;--soft:#a3a6ad;--warn:#ffb199;--edge:#9a9da5;display:block;overflow:hidden;background:var(--bg);color:var(--fg);padding:10px 12px 12px;box-sizing:border-box}
@@ -618,9 +622,10 @@ class NexysUmbrelaCard extends HTMLElement {
     if (!t) return;
     this._view3(z < 1.02 ? { yaw: t.yaw, pitch: t.pitch } : { ...t, x: fit((t.x || 0) + x), y: fit((t.y || 0) + y) });
   }
-  // Výchozí pohled z nastavení karty; bez něj se místnost natočí sama
+  // Výchozí pohled z nastavení karty, jinak ten z radaru; bez obou se místnost natočí sama
   _home() {
-    const v = this._config.view, ok = n => Number.isFinite(n);
+    const own = this._config.view, ok = n => Number.isFinite(n);
+    const v = own && ok(own.yaw) && ok(own.pitch) ? own : this._sight;
     if (!v || !ok(v.yaw) || !ok(v.pitch)) return null;
     const zoom = ok(v.zoom) ? Math.min(5, Math.max(1, v.zoom)) : 1, most = (zoom - 1) / 2, fit = n => ok(n) ? Math.min(most, Math.max(-most, n)) : 0;
     return { yaw: v.yaw, pitch: Math.min(80, Math.max(28, v.pitch)), ...(zoom > 1 ? { zoom, x: fit(v.x), y: fit(v.y) } : {}) };
@@ -757,7 +762,7 @@ class NexysUmbrelaCard extends HTMLElement {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.title = 'Mapa místnosti s polohou osob';
-    frame.srcdoc = html.replace(ONLY_MAP, 'true').replace('<head>', () => `<head><script>(${inPage})(${JSON.stringify(this._theme)})</script><style>body.only main>:not(.layout),.no-counts .summary{display:none!important}.see-through body.only,.see-through .panel,.see-through:not(.tinted) .canvas-wrap{background:none!important}</style>`);
+    frame.srcdoc = html.replace(ONLY_MAP, 'true').replace('<head>', () => `<head><script>(${inPage})(${JSON.stringify(this._theme)})</script><style>#zoom3,body.only main>:not(.layout),.no-counts .summary{display:none!important}.see-through body.only,.see-through .panel,.see-through:not(.tinted) .canvas-wrap{background:none!important}</style>`);
     frame.style.colorScheme = this._theme;
     this._frame = frame;
     this.shadowRoot.querySelector('.map').append(frame);
@@ -772,6 +777,11 @@ class NexysUmbrelaCard extends HTMLElement {
       if (this._home()) this._turn = this._home();   // vlastní výchozí pohled má přednost před naposledy otočeným
       if (this._turn) this._view3(this._turn);
       if (this._scene && this._people) this._update();
+    }
+    if ('sight' in e.data) {
+      const old = JSON.stringify(this._home());
+      this._sight = e.data.sight && typeof e.data.sight === 'object' ? e.data.sight : null;
+      if (JSON.stringify(this._home()) !== old) this._view3(this._home()); else this._tools();
     }
     if (Number.isFinite(e.data.yaw)) this._yaw = e.data.yaw;
     if (Array.isArray(e.data.spots)) this._spots(e.data.spots);
@@ -921,7 +931,7 @@ class NexysUmbrelaCardEditor extends HTMLElement {
     }
     this._view.row.hidden = !this._config.solid; this._view.row.style.display = this._config.solid ? 'flex' : 'none';
     this._view.drop.hidden = !this._config.view;
-    this._view.text.textContent = this._config.view ? 'Karta se otevírá ve tvém výchozím pohledu.' : 'Výchozí pohled: natoč a přibliž náhled karty a ulož ho. Karta se pak na všech zařízeních otevře takhle.';
+    this._view.text.textContent = this._config.view ? 'Karta se otevírá ve tvém výchozím pohledu.' : 'Výchozí pohled: natoč a přibliž náhled karty a ulož ho. Karta se pak na všech zařízeních otevře takhle. Bez něj platí výchozí pohled místnosti ze stránky radaru.';
     this._form.hass = this._hass;
     const guest = String(this._config.radar || '').includes('/'), ours = n => !guest || !['counts', 'trails', 'history', 'access', 'sensor'].includes(n);
     this._form.schema = [

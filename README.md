@@ -35,7 +35,7 @@ V **Nastavení → Zařízení a služby → NEXYS Umbrela** je každá Umbrela 
 
 Místnost, kde radar visí, je tam vždycky a patří k ní osoby, místa k sezení a zóny. Další místnosti ukazují mapu, nábytek a stav zařízení, osoby v nich vidět nejsou.
 
-**Přidání místnosti:** na stránce radaru ji založ, nakresli a zaškrtni **Zobrazit v Home Assistantu**. Do minuty se objeví sama, hned ji načte tlačítko **Načíst místnosti**. Když se jmenuje stejně jako některá oblast, rovnou se do ní zařadí.
+**Přidání místnosti:** na stránce radaru ji založ se zaškrtnutým **Zobrazit v Home Assistantu** a nakresli ji. U hotové místnosti je stejná volba v **Upravit místnost**. Do minuty se objeví sama, hned ji načte tlačítko **Načíst místnosti**. Když se jmenuje stejně jako některá oblast, rovnou se do ní zařadí.
 
 Přejmenování na stránce radaru se do Home Assistantu přenese. Když zaškrtnutí zrušíš, místnost zmizí a po novém zaškrtnutí se vrátí i s nastavením. Když ji smažeš v Home Assistantu, sama se nevrátí, zpátky ji přidá tlačítko **Načíst místnosti**.
 
@@ -82,7 +82,7 @@ Vypnutí nábytku ho jen skryje, osoby ho obcházejí dál.
 
 ### 3D pohled
 
-Místnost se otáčí tažením do stran. Přiblížíš ji tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl, posuneš dvěma prsty nebo tažením se Shiftem. Tlačítko se šipkou nebo dvojí klepnutí na podlahu vrátí původní pohled. Natočení si pamatuje každý prohlížeč zvlášť. Vlastní výchozí pohled se ukládá v nastavení karty: natoč a přibliž náhled a klepni na Uložit současný pohled jako výchozí. Karta se pak všude otevře takhle. Tlačítko v rohu mapy ji roztáhne na celou obrazovku. Kreslení výkresu zůstává na stránce radaru v pohledu shora, kde má 3D pohled vlastní zaškrtnutí.
+Místnost se otáčí tažením do stran. Přiblížíš ji tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl, posuneš dvěma prsty nebo tažením se Shiftem. Tlačítko se šipkou nebo dvojí klepnutí na podlahu vrátí původní pohled. Natočení si pamatuje každý prohlížeč zvlášť. Výchozí pohled místnosti nastavíš na stránce radaru v **Upravit místnost → Nastavit výchozí 3D pohled**, platí pak na stránce i na kartě. Když ho chceš mít na některé kartě jiný, natoč a přibliž náhled v jejím nastavení a klepni na Uložit současný pohled jako výchozí. Tlačítko v rohu mapy ji roztáhne na celou obrazovku. Kreslení výkresu zůstává na stránce radaru v pohledu shora, kde má 3D pohled vlastní zaškrtnutí.
 
 Osoba na gauči, křesle nebo židli se kreslí jako sedící. Na posteli nejdřív sedí, a když se asi 20 vteřin nehýbe, leží hlavou k polštáři. U každého kusu jde na stránce radaru zvolit, jestli se na něm sedí, leží, nebo nejdřív sedí a pak leží. Je to jen kresba podle nábytku, radar sezení od ležení nerozezná a na počítání osob to nemá vliv.
 
