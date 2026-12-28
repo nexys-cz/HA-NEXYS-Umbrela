@@ -4,7 +4,7 @@ Stropní radary NEXYS Umbrela v Home Assistantu: počet osob, obsazená místa k
 
 ## Instalace
 
-**Home Assistant 2026.11 a novější (doporučeno):** Nastavení → **Marketplace** → vpravo nahoře **Přidat z odkazu** (Add from link) → vlož `https://github.com/nexys-cz/HA-NEXYS-Umbrela`. Marketplace si k tomu poprvé řekne o propojení s účtem GitHub, bez něj vlastní repozitáře nečte. Pak integraci v seznamu otevři, dej **Instalovat** a restartuj Home Assistant.
+**Home Assistant 2026.11 a novější (doporučeno):** Nastavení → **Marketplace** → vpravo nahoře **Přidat z odkazu** (Add from link) → vlož `https://github.com/nexys-cz/NEXYS-Umbrela-HA`. Marketplace si k tomu poprvé řekne o propojení s účtem GitHub, bez něj vlastní repozitáře nečte. Pak integraci v seznamu otevři, dej **Instalovat** a restartuj Home Assistant.
 
 Potřebuje Home Assistant 2026.10 nebo novější.
 
