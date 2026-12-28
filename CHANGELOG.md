@@ -1,5 +1,11 @@
 # Změny
 
+## 0.10.3
+
+- **Vlastní názvy dveří a oken:** když si je na stránce radaru pojmenuješ, třeba Vchod, uvidíš stejný název i při propojování s entitami. Bez názvu zůstává Dveře nahoře. Hotová propojení se nemění.
+
+Názvy umí radar od programu 0.17.0. Zbytek funguje i se starším.
+
 ## 0.10.2
 
 - **Světlo i ve výklencích:** když má místnost vlastní tvar s výklenkem nebo arkýřem, dosvítí do něj světla i v pohledu shora.

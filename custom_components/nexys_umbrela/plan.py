@@ -13,7 +13,7 @@ import re
 SEAT_WORDS = ("auč", "auc", "řesl", "resl", "ostel", "ohovk", "idle", "edačk", "edack", "ůžko", "uzko", "tolič", "tolic")
 CHAIR = ("idle", "tolič", "tolic")
 # Řádky, které popisují předchozí kus. U = druh uložený přímo (od firmwaru 0.10.0), jinak se pozná z popisku.
-DETAILS = ("P", "R", "A", "L", "H", "I", "C", "X", "E", "U")
+DETAILS = ("P", "R", "A", "L", "H", "I", "C", "X", "E", "U", "o")
 
 
 @dataclass(frozen=True)
@@ -154,6 +154,9 @@ def devices(text: str) -> list[Device]:
                 last["id"] = n[0]
             if last is not None and kind == "U":
                 last["is"] = DRAWN.get(label, "other")
+            # Vlastní název dveří nebo okna, od firmwaru 0.17.0
+            if last is not None and kind == "o" and last["opening"] and label.strip():
+                last["name"] = label.strip()
             continue
         last = None
         if kind.upper() in ("F", "G", "K", "T", "N"):
