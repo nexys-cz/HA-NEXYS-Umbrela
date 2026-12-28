@@ -62,6 +62,8 @@ function inPage(theme) {
     const back = backOf(it, o, false), k = unit(), m = mid(it), dir = ({ 1: 90, 2: 270, 4: 0, 8: 180 }[back] + (it.a || 0)) * Math.PI / 180;
     return { back, dir, x: b.x1 + m.x * k, y: b.y1 + m.y * k, half: (back > 2 ? it.h : it.s) * k / 2 };
   };
+  // Obdélník i s výklenky, kam světlo dosáhne (stránka od 0.15.0)
+  const reach = (o, b) => { try { const e = extOf(o), k = unit(); return { x1: b.x1 + e[0] * k, y1: b.y1 + e[1] * k, x2: b.x1 + e[2] * k, y2: b.y1 + e[3] * k }; } catch (_) { return b; } };
   const shine = (c, it, o, b, tint) => {
     const k = unit(), m = mid(it), x = b.x1 + m.x * k, y = b.y1 + m.y * k, r = Math.max(1, it.lr * k);
     if (isTv(it)) {
@@ -71,7 +73,7 @@ function inPage(theme) {
     } else if (it.lk === 1) {
       const far = Math.max(...[[b.x1, b.y1], [b.x2, b.y1], [b.x1, b.y2], [b.x2, b.y2]].map(p => Math.hypot(p[0] - x, p[1] - y)));
       c.fillStyle = stops(c.createRadialGradient(x, y, 0, x, y, far), [[0, 1], [.12, .9], [.45, .68], [1, .45]], tint);
-      c.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+      const e = reach(o, b); c.fillRect(e.x1, e.y1, e.x2 - e.x1, e.y2 - e.y1);
     } else if (it.lk === 3 && it.lw < 360) fan(c, x, y, lightDir(it) * Math.PI / 180, it.lw * Math.PI / 180, r, tint);
     else if (it.lk === 4) {
       const L = Math.max(it.s, it.h) * k / 2, both = [...FADE].reverse().map(([at, a]) => [.5 - at / 2, a]).concat(FADE.map(([at, a]) => [.5 + at / 2, a]));
@@ -193,9 +195,9 @@ function inPage(theme) {
   // Stín a barvy se počítají jen při změně, jinak se do mapy pouze kopírují
   const bake = (o, b) => {
     const list = linked(), light = document.documentElement.dataset.theme === 'light', dpr = window.devicePixelRatio || 1, w = Math.round(canvas.width / dpr), h = Math.round(canvas.height / dpr);
-    const key = JSON.stringify([w, h, b, light, view.dim, view.lights, list.map(i => [i, devs[i.id]])]);
+    const key = JSON.stringify([w, h, b, o.parts, light, view.dim, view.lights, list.map(i => [i, devs[i.id]])]);
     if (baked?.key === key) return baked;
-    const layer = () => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); const x = c.getContext('2d'); x.beginPath(); x.rect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); x.clip(); return [c, x]; };
+    const all = reach(o, b), layer = () => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); const x = c.getContext('2d'); x.beginPath(); x.rect(all.x1, all.y1, all.x2 - all.x1, all.y2 - all.y1); x.clip(); return [c, x]; };
     const on = list.filter(i => devs[i.id].on && (i.lk || isTv(i))), hot = list.filter(i => isHeat(i) && !ownNow(i) && devs[i.id].on), strength = i => isTv(i) ? .5 : i.lk === 4 ? .15 + .85 * devs[i.id].level : .4 + .6 * devs[i.id].level;
     // LED má sytější barvu a silnější záři, ať je při plném jasu dobře vidět
     const tone = i => { const c = devs[i.id].rgb || WHITE; return i.lk === 4 && light ? c.map(v => Math.max(0, Math.round(255 - (255 - v) * 1.6))) : c; };
@@ -205,7 +207,7 @@ function inPage(theme) {
     try { dusk = evening(list); } catch (_) { /* stránka před 0.9.18 */ }
     if (dark > 0) {
       const [c, x] = layer(); baked.shade = c;
-      x.fillStyle = light ? `rgba(24,24,28,${.15 * dark})` : `rgba(0,0,0,${.24 * dark})`; x.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+      x.fillStyle = light ? `rgba(24,24,28,${.15 * dark})` : `rgba(0,0,0,${.24 * dark})`; x.fillRect(all.x1, all.y1, all.x2 - all.x1, all.y2 - all.y1);
       x.globalCompositeOperation = 'destination-out';
       for (const i of on) shine(x, i, o, b, a => `rgba(0,0,0,${(a * strength(i)).toFixed(3)})`);
     }

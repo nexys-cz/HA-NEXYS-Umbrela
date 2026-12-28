@@ -1,5 +1,11 @@
 # Změny
 
+## 0.10.2
+
+- **Světlo i ve výklencích:** když má místnost vlastní tvar s výklenkem nebo arkýřem, dosvítí do něj světla i v pohledu shora.
+
+Vlastní tvar místnosti umí radar od programu 0.15.0. Zbytek funguje i se starším.
+
 ## 0.10.1
 
 - Příprava na nový název projektu na GitHubu, **NEXYS-Umbrela-HA**. Kontrola aktualizací funguje se starým i novým názvem. Nastavení, radary ani entity se nemění.
