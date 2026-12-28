@@ -1,8 +1,9 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.10.0"
-REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"
+VERSION = "0.10.1"
+REPOSITORY = "nexys-cz/NEXYS-Umbrela-HA"
+OLD_REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"  # název do verze 0.10.1, obchod ho může mít ještě uložený
 CONF_MAC = "mac"
 CONF_AREA = "area"
 CONF_LINKS = "links"    # číslo kusu ve výkresu -> entita, u žaluzií s písmenem c

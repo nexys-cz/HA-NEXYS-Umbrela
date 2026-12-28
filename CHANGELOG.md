@@ -1,5 +1,9 @@
 # Změny
 
+## 0.10.1
+
+- Příprava na nový název projektu na GitHubu, **NEXYS-Umbrela-HA**. Kontrola aktualizací funguje se starým i novým názvem. Nastavení, radary ani entity se nemění.
+
 ## 0.10.0
 
 - **Výhled z okna:** za oknem je vidět denní doba a počasí. Modrá obloha, oranžový západ, noc s hvězdami, mraky, déšť, sníh, mlha i blesky. Ve 3D přímo za sklem, v pohledu shora má okno barvu oblohy a malou značku počasí.

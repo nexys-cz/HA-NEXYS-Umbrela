@@ -13,7 +13,7 @@ from aiohttp import ClientError, ClientTimeout
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import REPOSITORY, VERSION
+from .const import OLD_REPOSITORY, REPOSITORY, VERSION
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,12 +45,18 @@ class Release:
             return "marketplace", entries[0].runtime_data
         return "hacs", self._hass.data.get("hacs")
 
+    @staticmethod
+    def _find(store: Any) -> Any:
+        """Repozitář v obchodě pod novým názvem, nebo pod starým, když ho obchod ještě nepřepsal."""
+        get = store.repositories.get_by_full_name
+        return get(REPOSITORY) or get(OLD_REPOSITORY)
+
     @property
     def source(self) -> str:
         """Marketplace nebo HACS jen tehdy, když běžící verzi opravdu stáhl."""
         name, store = self._store()
         try:
-            data = store.repositories.get_by_full_name(REPOSITORY).data
+            data = self._find(store).data
             if not data.installed:
                 return "manual"
             stored = numbers(data.installed_version)
@@ -70,10 +76,13 @@ class Release:
         tag = None
         try:
             # Přesměruje na stránku posledního vydání. API má limit 60 dotazů za hodinu na celou domácnost.
-            async with async_get_clientsession(self._hass).get(
-                f"https://github.com/{REPOSITORY}/releases/latest", allow_redirects=False, timeout=ClientTimeout(total=15)
-            ) as answer:
-                tag = answer.headers.get("Location", "").rpartition("/releases/tag/")[2]
+            for name in (REPOSITORY, OLD_REPOSITORY):
+                async with async_get_clientsession(self._hass).get(
+                    f"https://github.com/{name}/releases/latest", allow_redirects=False, timeout=ClientTimeout(total=15)
+                ) as answer:
+                    tag = answer.headers.get("Location", "").rpartition("/releases/tag/")[2]
+                if numbers(tag):
+                    break
             if numbers(tag):
                 self.latest = tag.removeprefix("v")
         except (ClientError, asyncio.TimeoutError):
@@ -89,7 +98,7 @@ class Release:
         if store is None:
             return
         try:
-            repository = store.repositories.get_by_full_name(REPOSITORY)
+            repository = self._find(store)
             if repository is None or not repository.data.installed:
                 return
             await repository.update_repository(ignore_issues=True, force=True)
