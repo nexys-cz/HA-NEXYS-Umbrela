@@ -1,5 +1,11 @@
 # Změny
 
+## 0.11.0
+
+- Radar jde přepnout do jiné místnosti (firmware 0.19.0, tlačítko „Přepnout radar sem“). Propojené entity, hodnoty nad mapou i oblast zůstanou každé místnosti, nic se nemusí nastavovat znovu.
+- Čidla počtu osob a obsazenosti jdou s radarem a zůstávají to tytéž entity. Čidla sezení má každá místnost svoje, po návratu radaru se vrátí.
+- Mapa místnosti, kde radar zrovna není, ukazuje jeho místo jako „neaktivní radar“.
+
 ## 0.10.3
 
 - **Vlastní názvy dveří a oken:** když si je na stránce radaru pojmenuješ, třeba Vchod, uvidíš stejný název i při propojování s entitami. Bez názvu zůstává Dveře nahoře. Hotová propojení se nemění.

@@ -37,6 +37,7 @@ class Room:
     name: str = ""
     rev: int = 0
     text: str = ""    # celý záznam z radaru, u místnosti s radarem prázdný
+    uid: str = ""     # stálé číslo, jen u místnosti s radarem; jinde je to key
 
     @property
     def plan(self) -> str:
@@ -57,7 +58,7 @@ def listed(data: dict[str, Any]) -> dict[str, Room]:
         number, name = int(item["id"]), str(item["name"]).strip()
         key = str(int(item["uid"])) if number else MAIN
         if not number or item["ha"]:
-            out[key] = Room(key, number, name, int(item["rev"]))
+            out[key] = Room(key, number, name, int(item["rev"]), uid="" if number else str(int(item["uid"])))
     if MAIN not in out:
         raise ValueError("chybí místnost s radarem")
     return out
@@ -94,14 +95,17 @@ class Rooms:
         self._store = rooms_store(hass, entry.entry_id)
         self._known: set[str] = set()
         self._kept: dict[str, dict[str, Any]] = {}
+        self.main = ""   # číslo místnosti, kde radar visel naposledy
+        self._areas: dict[str, str] = {}  # oblast místnosti, ze které radar právě odešel
 
     async def async_load(self) -> None:
         """Načte, co už bylo."""
         data = await self._store.async_load() or {}
         self._known, self._kept = set(data.get("known", ())), dict(data.get("kept", {}))
+        self.main = str(data.get("main", ""))
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"known": sorted(self._known), "kept": self._kept}, 1)
+        self._store.async_delay_save(lambda: {"known": sorted(self._known), "kept": self._kept, "main": self.main}, 1)
 
     def removed(self) -> list[Room]:
         """Místnosti, které v Home Assistantu někdo smazal; samy se nevrátí."""
@@ -111,7 +115,8 @@ class Rooms:
     def sync(self) -> list[str]:
         """Přidá, přejmenuje a odebere položky. Vrátí názvy přidaných."""
         entries, entry, added = self.hass.config_entries, self.entry, []
-        before = (set(self._known), dict(self._kept))
+        before = (set(self._known), dict(self._kept), self.main)
+        self._follow_radar()
         main_lost = subentry(entry, MAIN) is None and entry.state is ConfigEntryState.LOADED
         for key, room in self.radar.rooms.items():
             title = room.name or entry.title
@@ -135,12 +140,48 @@ class Rooms:
                         self._kept[sub.unique_id] = dict(sub.data)
                     entries.async_remove_subentry(entry, sub.subentry_id)
             self._known &= set(self.radar.rooms)
-        if (self._known, self._kept) != before:
+        if (self._known, self._kept, self.main) != before:
             self._save()
         self._devices()
         if main_lost:
             entries.async_schedule_reload(entry.entry_id)
         return added
+
+    @callback
+    def _follow_radar(self) -> None:
+        """Radar se přepnul do jiné místnosti: nastavení zůstane místnosti, ne radaru.
+
+        Položka radaru se jen přejmenuje, čidla osob zůstanou tatáž. Vymění se,
+        co má místnost vlastní: propojené entity, hodnoty nad mapou a oblast.
+        """
+        uid = self.radar.rooms[MAIN].uid
+        if not self.radar.rooms_read or uid in ("", "0"):
+            return
+        old, self.main = self.main, uid
+        home = subentry(self.entry, MAIN)
+        if old in ("", uid) or home is None:
+            return
+        entries, came = self.hass.config_entries, subentry(self.entry, uid)
+        data = dict(came.data) if came else self._kept.pop(uid, {})
+        self._kept[old] = dict(home.data)
+        self._swap_areas(old, came)
+        if came:
+            entries.async_update_subentry(self.entry, came, data={})
+        entries.async_update_subentry(self.entry, home, data=data)
+
+    @callback
+    def _swap_areas(self, old: str, came: ConfigSubentry | None) -> None:
+        registry, mac = dr.async_get(self.hass), self.entry.data[CONF_MAC]
+        device = registry.async_get_device_by_identifier((DOMAIN, card_id(mac, MAIN)), self.entry.entry_id)
+        if device is None:
+            return
+        if device.area_id:
+            self._areas[old] = device.area_id
+        other = registry.async_get_device_by_identifier((DOMAIN, card_id(mac, came.unique_id)), self.entry.entry_id) if came else None
+        area = other.area_id if other else None
+        if area is None and (same := ar.async_get(self.hass).async_get_area_by_name(self.radar.rooms[MAIN].name)):
+            area = same.id
+        registry.async_update_device(device.id, area_id=area)
 
     # ---- zařízení -------------------------------------------------------
     @callback
@@ -164,7 +205,7 @@ class Rooms:
                 manufacturer="NEXYS", model="Místnost", sw_version=None, configuration_url=page, via_device_id=hub.id,
             )
             if old is None and device.area_id is None:
-                area = entry.data.get(CONF_AREA) if sub.unique_id == MAIN else None
+                area = entry.data.get(CONF_AREA) if sub.unique_id == MAIN else self._areas.pop(sub.unique_id, None)
                 if area is None and (same := ar.async_get(self.hass).async_get_area_by_name(sub.title)):
                     area = same.id
                 if area:

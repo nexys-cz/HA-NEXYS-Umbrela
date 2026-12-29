@@ -193,7 +193,7 @@ def devices(text: str) -> list[Device]:
     return out
 
 
-def match(old: dict[str, dict], now: list[Seat]) -> dict[str, dict]:
+def match(old: dict[str, dict], now: list[Seat], prefix: str = "") -> dict[str, dict]:
     """Přiřadí sezení z výkresu k dosavadním čidlům.
 
     Čidlo patří celku, dokud z něj zbývá aspoň jeden kus. Přesun ani přejmenování
@@ -218,9 +218,9 @@ def match(old: dict[str, dict], now: list[Seat]) -> dict[str, dict]:
         if key in out:
             continue
         if key is None:
-            key = next((str(n) for n in sorted(seat.ids) if str(n) not in old and str(n) not in out), None)
+            key = next((k for k in (f"{prefix}{n}" for n in sorted(seat.ids)) if k not in old and k not in out), None)
             if key is None:  # odříznutý kus, podle kterého se jmenuje čidlo zbytku
-                key = next(k for k in (f"{min(seat.ids)}_{n}" for n in range(2, 100)) if k not in old and k not in out)
+                key = next(k for k in (f"{prefix}{min(seat.ids)}_{n}" for n in range(2, 100)) if k not in old and k not in out)
         used = {p["number"] for p in out.values() if p["name"] == seat.name}
         out[key] = {"ids": sorted(seat.ids), "name": seat.name, "number": next(n for n in range(1, 100) if n not in used)}
     return out

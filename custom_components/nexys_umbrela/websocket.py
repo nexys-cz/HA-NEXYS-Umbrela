@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .radar import Radar
-from .rooms import ROOM, card_id, split_id
+from .rooms import MAIN, ROOM, card_id, split_id
 
 
 @callback
@@ -79,6 +79,8 @@ def ws_watch(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         return
     radar: Radar = entry.runtime_data
     room = split_id(msg["radar"])[1]
+    if room == radar.rooms[MAIN].uid:  # karta místnosti, do které se radar mezitím přepnul
+        room = MAIN
     sent: dict[str, Any] = {}
 
     @callback

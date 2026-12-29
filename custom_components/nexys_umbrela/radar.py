@@ -47,6 +47,11 @@ def places_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, dict[str
     return Store(hass, 1, f"{DOMAIN}.{entry_id}")
 
 
+def seat_rooms_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Totéž pro místnosti, ze kterých se radar přepnul jinam."""
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.seats")
+
+
 class Radar:
     """Jeden radar Umbrela."""
 
@@ -63,6 +68,8 @@ class Radar:
         self.busy_seats: set[int] | None = None
         self.busy_zones: set[int] | None = None
         self._store = places_store(hass, entry.entry_id)
+        self._seat_store = seat_rooms_store(hass, entry.entry_id)
+        self._seats: dict[str, Any] = {}  # čidla sezení místností, kde radar teď není
         self._plan_due = asyncio.Event()
         self._plan_rev = 0
         self.zone_names: dict[int, str] = {}
@@ -98,6 +105,7 @@ class Radar:
         if who is not None:
             self.version = who.version
         self.places = await self._store.async_load() or {}
+        self._seats = await self._seat_store.async_load() or {}
         if not await self._read_plan():
             return False
         await self.rooms_known.async_load()
@@ -182,17 +190,40 @@ class Radar:
             return False
         text = raw.decode("utf-8", "replace")
         if text != self.plan:
+            # Radar se mohl přepnout do jiné místnosti, čidla sezení pak patří jí
+            if (room := await self._main_uid()) is None:
+                return False
             self.plan, self._plan_rev = text, revision(raw)
             if complete(text):
                 self.zone_names = zone_names(text)
             # Neúplný výkres nic nemaže, čidla zůstanou podle posledního celého
             now = seats(text)
             self.drawn = now is not None
-            if now is not None and (places := match(self.places, now)) != self.places:
-                self.places = places
-                await self._store.async_save(places)
+            if now is not None:
+                known = self._seats.setdefault("rooms", {})
+                first = self._seats.setdefault("first", room)
+                if room != self._seats.get("now", room):
+                    known[self._seats["now"]] = self.places
+                    self.places = known.pop(room, {})
+                changed = self._seats.get("now") != room
+                self._seats["now"] = room
+                # Čísla kusů se v různých místnostech opakují, čidla ne
+                if (places := match(self.places, now, "" if room == first else f"{room}_")) != self.places or changed:
+                    self.places = places
+                    await self._store.async_save(places)
+                    await self._seat_store.async_save(self._seats)
             self._changed()
         return True
+
+    async def _main_uid(self) -> str | None:
+        """Číslo místnosti, kde radar visí. Prázdné = firmware před 0.11.0, None = radar neodpověděl."""
+        try:
+            data = await (await self._get("/umbrela/mistnosti")).json(content_type=None)
+            return next(str(int(r["uid"])) for r in data["rooms"] if not int(r["id"]))
+        except aiohttp.ClientResponseError as err:
+            return "" if err.status == 404 else None
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, StopIteration):
+            return None
 
     async def async_read_rooms(self, sync: bool = True) -> list[str]:
         """Načte místnosti; výkres jen u těch, které se změnily. Vrátí názvy nově přidaných."""

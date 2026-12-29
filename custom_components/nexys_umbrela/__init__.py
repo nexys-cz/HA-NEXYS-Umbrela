@@ -19,7 +19,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_MAC, DOMAIN, RELEASE_HOURS, SCAN_HOURS, VERSION
 from .discovery import async_relocate, async_scan
-from .radar import Radar, places_store
+from .radar import Radar, places_store, seat_rooms_store
 from .release import Release
 from .rooms import rooms_store
 from .websocket import async_register
@@ -93,4 +93,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: UmbrelaConfigEntry) -> 
 async def async_remove_entry(hass: HomeAssistant, entry: UmbrelaConfigEntry) -> None:
     """Smaže, co si integrace o radaru pamatovala."""
     await places_store(hass, entry.entry_id).async_remove()
+    await seat_rooms_store(hass, entry.entry_id).async_remove()
     await rooms_store(hass, entry.entry_id).async_remove()
