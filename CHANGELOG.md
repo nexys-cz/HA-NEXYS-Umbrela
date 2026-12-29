@@ -1,5 +1,9 @@
 # Změny
 
+## 0.12.2
+
+- **Oprava:** po aktualizaci na 0.12.1 zůstávala v prohlížeči stará karta, takže historie neukazovala jména dveří, a integrace se dál hlásila jako 0.12.0.
+
 ## 0.12.1
 
 - **Historie příchodů a odchodů ukazuje jméno dveří**, kterými osoba prošla (firmware 0.22.0). Dveře bez jména se popíšou podle stěny, například „Dveře vlevo“.

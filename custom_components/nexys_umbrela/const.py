@@ -1,7 +1,7 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.12.0"
+VERSION = "0.12.2"
 REPOSITORY = "nexys-cz/NEXYS-Umbrela-HA"
 OLD_REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"  # název do verze 0.10.1, obchod ho může mít ještě uložený
 CONF_MAC = "mac"
