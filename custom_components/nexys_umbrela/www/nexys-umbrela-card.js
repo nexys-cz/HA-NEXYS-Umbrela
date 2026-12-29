@@ -334,6 +334,10 @@ function inPage(theme) {
   const solid = () => { try { return v3; } catch (_) { return false; } };
   // Kreslí se úsporně: 30× za sekundu, když se někdo hýbe, v klidu jen 2× (stopy pomalu mizí)
   let drawn = 0;
+  // Výška se hlásí, až když je místnost opravdu nakreslená; do té doby si karta drží místo sama
+  let painted = false;
+  const ready = () => { try { return saved.planOk && roomSet(saved) && !!data.scene.guest === guest(); } catch (_) { return true; } };
+  const tellHeight = () => { if (painted) send({ height: Math.ceil(document.querySelector('main').getBoundingClientRect().height) }); };
   // Výchozí 3D pohled místnosti uložený v radaru (od programu 0.11.3). Pošle se, jen když je jiný.
   let sight = null, sent = 'null';
   const tellSight = () => { try { if (sight === saved.w3) return; sight = saved.w3; const t = JSON.stringify(sight || null); if (t !== sent) { sent = t; send({ sight: sight || null }); } } catch (_) { /* starší stránka */ } };
@@ -342,6 +346,7 @@ function inPage(theme) {
     if (document.documentElement.clientWidth < 100 || time !== drawn && (time - drawn < 30 || time - drawn < (moves() ? 80 : playing() && !solid() ? 110 : 500) && !moving())) return void next(work);
     drawn = time;
     try { work(time); } catch (_) { next(work); }
+    if (!painted && data && ready()) { painted = true; tellHeight(); }
     tellSight();
   });
   window.requestAnimationFrame = next;
@@ -387,7 +392,8 @@ function inPage(theme) {
     parts();
     first.then(enter);
     const main = document.querySelector('main');
-    new ResizeObserver(() => send({ height: Math.ceil(main.getBoundingClientRect().height) })).observe(main);
+    new ResizeObserver(tellHeight).observe(main);
+    first.then(() => setTimeout(() => { painted = true; tellHeight(); }, 3000));   // prázdná místnost
     let can = false;
     try { can = !!D3; } catch (_) { /* starší stránka bez 3D */ }
     let zooms = false;
@@ -413,7 +419,7 @@ class NexysUmbrelaCard extends HTMLElement {
       .title{font-weight:600;font-size:15px;text-align:center}.title:empty{display:none}
       .note{color:var(--warn);font-size:13px;text-align:center;padding:4px 0}.note:empty{display:none}
       iframe{display:block;width:100%;height:320px;border:0;pointer-events:none;background:transparent}
-      .map:empty::before{content:attr(data-wait);display:grid;place-items:center;text-align:center;height:200px;color:var(--soft);font-size:14px}.map:empty+.zoom{display:none}
+      .map.wait::before{content:attr(data-wait);position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--soft);font-size:14px}.map.wait+.zoom{display:none}
       .map{position:relative}.map.solid{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.map.solid button{touch-action:pan-y}.map button{position:absolute;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none}
       ha-card.full{position:fixed;inset:0;z-index:9999;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;display:flex;flex-direction:column;justify-content:center;overflow:auto;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}ha-card.full.plain{background:var(--primary-background-color,var(--bg))}ha-card.full details{display:none}
       .stage{position:relative}.stage .map{overflow:hidden}.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.zoom button[hidden]{display:none}
@@ -427,7 +433,7 @@ class NexysUmbrelaCard extends HTMLElement {
       details[hidden]{display:none}summary{cursor:pointer;padding:9px 2px;font-weight:600}
       .list{max-height:260px;overflow:auto}.list div{display:flex;gap:10px;padding:5px 2px;border-top:1px solid color-mix(in srgb,var(--edge) 22%,transparent)}
       .list time{color:var(--soft);font-variant-numeric:tabular-nums}.list span{flex:1}.list .off{color:var(--soft)}
-    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="stage"><div class="map" data-wait="Načítám mapu z radaru…"></div><div class="zoom"></div></div>
+    </style><ha-card><div class="title"></div><div class="room"></div><div class="note" role="status"></div><div class="stage"><div class="map wait" data-wait="Načítám mapu z radaru…"></div><div class="zoom"></div></div>
       <details><summary>Historie příchodů a odchodů</summary><div class="list"></div></details></ha-card>`;
     this._frame = null;
     this._html = '';
@@ -467,7 +473,7 @@ class NexysUmbrelaCard extends HTMLElement {
 
   _get(name) { return this._config[name] ?? DEFAULTS[name]; }
   _apply() {
-    this._heading();
+    if (this._scene) this._heading();
     this._look();
     if (this._scene && this._people) this._update();
     this._history();
@@ -778,7 +784,10 @@ class NexysUmbrelaCard extends HTMLElement {
     frame.srcdoc = html.replace(ONLY_MAP, 'true').replace('<head>', () => `<head><script>(${inPage})(${JSON.stringify(this._theme)})</script><style>#zoom3,body.only main>:not(.layout),.no-counts .summary{display:none!important}.see-through body.only,.see-through .panel,.see-through:not(.tinted) .canvas-wrap{background:none!important}</style>`);
     frame.style.colorScheme = this._theme;
     this._frame = frame;
-    this.shadowRoot.querySelector('.map').append(frame);
+    this._tall = 0;
+    const map = this.shadowRoot.querySelector('.map');
+    if (map.classList.contains('wait') && map.style.height) frame.style.height = map.style.height;
+    map.append(frame);
   }
   _message(e) {
     if (!this._frame || e.source !== this._frame.contentWindow || !e.data?.umbrela) return;
@@ -798,7 +807,7 @@ class NexysUmbrelaCard extends HTMLElement {
     }
     if (Number.isFinite(e.data.yaw)) this._yaw = e.data.yaw;
     if (Array.isArray(e.data.spots)) this._spots(e.data.spots);
-    if (e.data.height > 0) this._frame.style.height = Math.min(4000, Number(e.data.height)) + 'px';
+    if (e.data.height > 0) { this._tall = Math.min(4000, Math.ceil(Number(e.data.height))); this._settle(); }
   }
   // Tmavnutí mapy: false = nikdy, true = podle stropního světla, 0 až 1 = podle luxů.
   // Oko vnímá světlo po násobcích, proto logaritmus: plná tma je při padesátině zvolené hranice.
@@ -835,6 +844,7 @@ class NexysUmbrelaCard extends HTMLElement {
   }
   async _start() {
     this._stop();
+    this._reserve();
     if (!this._hass) return;
     const run = this._run, again = text => {
       if (run !== this._run) return;
@@ -867,7 +877,7 @@ class NexysUmbrelaCard extends HTMLElement {
         if (run !== this._run) return;
         if (m.moved) return void this._start();   // radar se přepnul do jiné místnosti, karta zůstává u své
         if (m.gone) return again('Radar není dostupný.');
-        if (m.scene && this._frame && !!m.scene.guest !== !!this._scene?.guest) { this._frame.remove(); this._frame = null; }
+        if (m.scene && this._frame && !!m.scene.guest !== !!this._scene?.guest) { const map = this.shadowRoot.querySelector('.map'); map.style.height = this._frame.offsetHeight + 'px'; map.classList.add('wait'); this._frame.remove(); this._frame = null; }
         if (m.scene) this._scene = m.scene;
         if (m.people) this._people = m.people;
         this._update();
@@ -880,9 +890,45 @@ class NexysUmbrelaCard extends HTMLElement {
       this._history();
     } catch (err) { again(err?.code === 'not_ready' ? 'Radar není dostupný.' : 'Mapu se nepodařilo načíst, zkusím to znovu.'); }
   }
+  // Velikost, jakou karta měla naposledy, si pamatuje každý prohlížeč. Místo si zabere hned, dashboard při načítání neposkočí.
+  _sizeKey() {
+    const look = ['solid', 'height', 'heading', 'title', 'counts', 'climate', 'history', 'sizes'].map(k => this._config[k] ?? DEFAULTS[k] ?? '').join('|');
+    return `nexysUmbrelaSize.${this._config.radar || ''}.${look}`;
+  }
+  _reserve() {
+    if (this._scene || !this.shadowRoot) return;
+    const q = s => this.shadowRoot.querySelector(s), width = Math.round(q('ha-card').clientWidth);
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(this._sizeKey())) || {}; } catch (_) { /* bez paměti */ }
+    const known = Object.keys(all).map(Number).sort((a, b) => Math.abs(a - width) - Math.abs(b - width))[0];
+    // Poprvé jen odhad podle šířky karty
+    const [map, title, room, history] = all[known] || [Math.min(window.innerHeight * (Number(this._get('height')) || DEFAULTS.height) / 100, (width || 400) * .9), 0, 0, 1];
+    q('.map').style.height = Math.round(map) + 'px';
+    for (const [name, size, show] of [['.title', title, 'block'], ['.room', room, 'flex']]) q(name).style.cssText = size ? `display:${show};box-sizing:border-box;min-height:${size}px` : '';
+    q('details').hidden = !this._get('history') || !history;
+  }
+  // Mapa je nakreslená: platí skutečné rozměry a uloží se pro příště
+  _settle() {
+    clearTimeout(this._calm);
+    this._calm = setTimeout(() => {
+      if (!this._frame || !this._tall || !this._scene) return;
+      const q = s => this.shadowRoot.querySelector(s), map = q('.map'), width = Math.round(q('ha-card').clientWidth);
+      map.classList.remove('wait');
+      map.style.height = '';
+      this._frame.style.height = this._tall + 'px';
+      if (this._wide || width < 100) return;
+      try {
+        const key = this._sizeKey(), all = JSON.parse(localStorage.getItem(key)) || {};
+        delete all[width];
+        const kept = Object.entries(all).slice(-7);
+        localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(kept), [width]: [this._tall, q('.title').offsetHeight, q('.room').offsetHeight, this._guest() ? 0 : 1] }));
+      } catch (_) { /* bez paměti */ }
+    }, this.shadowRoot.querySelector('.map').classList.contains('wait') ? 60 : 0);
+  }
   _wait(text) { this.shadowRoot.querySelector('.map').dataset.wait = text || 'Načítám mapu z radaru…'; }
   _note(text) { this.shadowRoot.querySelector('.note').textContent = text; }
   _update() {
+    for (const q of ['.title', '.room']) this.shadowRoot.querySelector(q).style.cssText = '';
     this.shadowRoot.querySelector('details').hidden = !this._get('history') || this._guest();
     this._heading();
     this._room();
