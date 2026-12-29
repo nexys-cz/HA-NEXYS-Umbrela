@@ -7,9 +7,10 @@ const ONLY_MAP = "location.search==='?mapa'";
 // Nastavení každé karty; v konfiguraci je jen to, co se od těchto hodnot liší
 const DEFAULTS = {
   theme: 'auto', background: 'radar', height: 75, solid: false, around: 50,
-  heading: true, counts: true, furniture: true, names: true, access: true, zones: 'all', openings: true, grid: true, sizes: true, sensor: true, trails: true, history: true,
+  heading: true, counts: true, furniture: true, names: true, access: true, zones: 'all', openings: true, ways: true, rooms: true, grid: true, sizes: true, sensor: true, trails: true, history: true,
   lights: true, dim: 'lux', dim_lux: 100, climate: true,
 };
+const SUN = 'sun.sun';
 const OWN_DOT = [70, 216, 198];
 // Jak je která mapa právě natočená; nastavení karty si odtud bere výchozí pohled
 const VIEWS = new Map();
@@ -26,6 +27,7 @@ function inPage(theme) {
     document.documentElement.classList.toggle('tinted', tinted());
     try { aura = view.around ?? 50; } catch (_) { /* stránka před 0.9.18 */ }
     document.documentElement.classList.toggle('no-counts', view.counts === false);
+    try { nextFloor = view.ways !== false && view.openings !== false; nextNames = view.rooms !== false && view.openings !== false; } catch (_) { /* stránka před 0.20.0 */ }
     try { trailToggle.checked = view.trails !== false; } catch (_) { /* beze stop */ }
   };
   // ---- Světla a televize. Kde jsou a kam svítí, říká výkres radaru, stav a barvu Home Assistant.
@@ -121,7 +123,7 @@ function inPage(theme) {
   let facingYaw = null;
   const darkness = list => typeof view.dim === 'number' ? view.dim : view.dim !== false && list.some(i => i.lk === 1) ? 1 : 0;
   // Šero kolem místnosti: s rozsvíceným stropním světlem není
-  const evening = list => typeof view.dim === 'number' ? view.dim : list.some(i => i.lk === 1 && devs[i.id].on) ? 0 : darkness(list);
+  const evening = list => typeof view.dim === 'number' && !view.sun ? view.dim : list.some(i => i.lk === 1 && devs[i.id].on) ? 0 : darkness(list);
   // Štítek s hodnotou, drží se uvnitř mapy
   const plate = (label, x, y, x1, x2) => {
     ctx.save(); ctx.font = '700 11px system-ui,sans-serif';
@@ -156,6 +158,7 @@ function inPage(theme) {
   const live = () => {
     const out = { lights: {}, tv: {}, heat: {}, state: {}, open: {}, shade: {}, dark: 0, dot: view.dot };
     for (const k of ['furniture', 'openings', 'grid', 'zones', 'names', 'sensor']) out[k] = view[k];
+    out.access = view.access !== false && view.furniture !== false; out.sizes = view.sizes !== false;
     const list = linked();
     for (const it of list) {
       const d = devs[it.id];
@@ -495,7 +498,7 @@ class NexysUmbrelaCard extends HTMLElement {
   }
   _entities() {
     const { other = [], ...room } = this._scene?.room || {};
-    return [...Object.values(this._scene?.links || {}), ...Object.values(this._scene?.show || {}).flatMap(s => s.extra || []), ...Object.values(room), ...other, ...Object.values(this._scene?.outside || {})];
+    return [...Object.values(this._scene?.links || {}), ...Object.values(this._scene?.show || {}).flatMap(s => s.extra || []), ...Object.values(room), ...other, ...Object.values(this._scene?.outside || {}), ...(this._get('dim') === 'sun' ? [SUN] : [])];
   }
   _value(s) { return !s || ['unavailable', 'unknown'].includes(s.state) ? '–' : this._hass.formatEntityState?.(s) ?? `${s.state} ${s.attributes.unit_of_measurement || ''}`.trim(); }
   _attribute(s, name) {
@@ -809,11 +812,16 @@ class NexysUmbrelaCard extends HTMLElement {
     if (Array.isArray(e.data.spots)) this._spots(e.data.spots);
     if (e.data.height > 0) { this._tall = Math.min(4000, Math.ceil(Number(e.data.height))); this._settle(); }
   }
-  // Tmavnutí mapy: false = nikdy, true = podle stropního světla, 0 až 1 = podle luxů.
+  // Tmavnutí mapy: false = nikdy, true = podle stropního světla, 0 až 1 = podle luxů nebo podle slunce.
   // Oko vnímá světlo po násobcích, proto logaritmus: plná tma je při padesátině zvolené hranice.
   _dim() {
     const mode = this._get('dim');
     if (mode === false || mode === 'off') return false;
+    if (mode === 'sun') {
+      // Slunce 8° nad obzorem je ještě den, 6° pod ním už tma
+      const e = Number(this._hass?.states[SUN]?.attributes.elevation ?? NaN);
+      return Number.isFinite(e) ? Math.round(10 * Math.min(1, Math.max(0, (8 - e) / 14))) / 10 : true;
+    }
     if (mode !== 'lux') return true;
     const s = this._hass?.states[this._scene?.room?.illuminance], lux = s && s.state !== '' ? Number(s.state) : NaN;
     if (!Number.isFinite(lux)) return true;   // čidlo chybí nebo mlčí
@@ -823,10 +831,10 @@ class NexysUmbrelaCard extends HTMLElement {
   _send() {
     if (!this._frame?.contentWindow || !this._scene || !this._people) return;
     const view = {}, dot = this._config.dot, height = Math.min(100, Math.max(20, Number(this._get('height')) || DEFAULTS.height));
-    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'grid', 'sizes', 'sensor', 'trails', 'lights', 'solid', 'around']) view[k] = this._get(k);
+    for (const k of ['background', 'counts', 'furniture', 'names', 'access', 'zones', 'openings', 'ways', 'rooms', 'grid', 'sizes', 'sensor', 'trails', 'lights', 'solid', 'around']) view[k] = this._get(k);
     this.shadowRoot.querySelector('.map').classList.toggle('solid', !!(view.solid && this._solid));
     this._tools();
-    view.dim = this._dim();
+    view.dim = this._dim(); view.sun = this._get('dim') === 'sun';
     this._spots();
     if (Array.isArray(dot) && dot.length === 3) view.dot = '#' + dot.map(v => Math.min(255, Math.max(0, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
     this._frame.contentWindow.postMessage({ umbrela: true, scene: this._scene, people: this._people, devices: this._devices(), outside: this._outside(), theme: this._theme, view, max: this._wide ? this._room4() : Math.round(window.innerHeight * height / 100) }, '*');
@@ -945,13 +953,15 @@ class NexysUmbrelaCard extends HTMLElement {
 // Nastavení karty
 const LABELS = {
   radar: 'Místnost', title: 'Vlastní nadpis (nepovinný)', theme: 'Barvy', background: 'Pozadí karty', solid: '3D pohled', around: 'Jas okolí místnosti', dot: 'Barva osob a stop', height: 'Největší výška mapy (% obrazovky)',
-  heading: 'Nadpis', counts: 'Počet osob', furniture: 'Nábytek', names: 'Popisky nábytku', access: 'Kudy se sedá a opěradla', zones: 'Zóny', openings: 'Dveře a okna', grid: 'Mřížka',
+  heading: 'Nadpis', counts: 'Počet osob', furniture: 'Nábytek', names: 'Popisky nábytku', access: 'Kudy se sedá a opěradla', zones: 'Zóny', openings: 'Dveře a okna', ways: 'Průchody do sousedních místností', rooms: 'Názvy sousedních místností', grid: 'Mřížka',
   sizes: 'Rozměry místnosti', sensor: 'Značka radaru', trails: 'Stopy pohybu', history: 'Historie příchodů a odchodů',
   lights: 'Stav světel, televize a dalších prvků', dim: 'Tmavnutí mapy', dim_lux: 'Úplně světlá mapa od', climate: 'Hodnoty místnosti',
 };
 const HELP = {
   around: 'Jak světlé je pozadí kolem místnosti, 50 je běžné. Ve světlém vzhledu samo ztmavne, když je v místnosti šero.',
   solid: 'Tažením do stran mapu otočíš, tlačítky, dvěma prsty nebo kolečkem s klávesou Ctrl přiblížíš, dvojím klepnutím na podlahu obnovíš původní pohled. Popisky, zóny i klepnutí na světla fungují stejně jako v pohledu shora.',
+  rooms: 'Název dveří ze stránky radaru, vidět je u otevřených dveří a průchodů.',
+  grid: 'Jen když je v radaru pro podlahu vybraná Mřížka 0,5 m.',
   dim_lux: 'Čím méně luxů, tím tmavší mapa. Čidlo vybereš v nastavení integrace v Hodnotách místnosti nad mapou, bez něj se mapa řídí stropním světlem.',
 };
 const pick = (...options) => ({ select: { mode: 'dropdown', options: options.map(([value, label]) => ({ value, label })) } });
@@ -1013,10 +1023,10 @@ class NexysUmbrelaCardEditor extends HTMLElement {
         ...(guest ? [] : [{ name: 'dot', selector: { color_rgb: {} } }]),
         { name: 'height', selector: { number: { min: 20, max: 100, step: 5, mode: 'slider', unit_of_measurement: '%' } } },
       ] },
-      { type: 'expandable', name: 'show', flatten: true, title: 'Co ukázat', schema: [
-        { type: 'grid', name: '', schema: ['heading', 'counts', 'climate', 'lights', 'trails', 'history', 'furniture', 'names', 'access', 'openings', 'grid', 'sizes', 'sensor'].filter(ours).map(onOff) },
+      { type: 'expandable', name: 'show', flatten: true, title: 'Zobrazit', schema: [
+        { type: 'grid', name: '', schema: ['heading', 'counts', 'climate', 'lights', 'trails', 'history', 'furniture', 'names', 'access', 'openings', 'ways', 'rooms', 'grid', 'sizes', 'sensor'].filter(ours).map(onOff) },
         ...(guest ? [] : [{ name: 'zones', selector: pick(['all', 'Všechny'], ['on', 'Jen zapnuté'], ['none', 'Žádné']) }]),
-        { name: 'dim', selector: pick(['lux', 'Podle čidla osvětlení (lx)'], ['light', 'Když je zhasnuté stropní světlo'], ['off', 'Nikdy']) },
+        { name: 'dim', selector: pick(['lux', 'Podle čidla osvětlení (lx)'], ['sun', 'Podle denní doby'], ['light', 'Když je zhasnuté stropní světlo'], ['off', 'Nikdy']) },
         ...((this._config.dim ?? DEFAULTS.dim) === 'lux' ? [{ name: 'dim_lux', selector: { number: { min: 5, max: 1000, step: 5, mode: 'box', unit_of_measurement: 'lx' } } }] : []),
       ] },
     ];

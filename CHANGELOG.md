@@ -1,5 +1,12 @@
 # Změny
 
+## 0.12.0
+
+- **Tmavnutí mapy podle denní doby:** mapa se stmívá se západem slunce a ráno se zase rozsvítí. Čidlo osvětlení k tomu není potřeba.
+- **Sousední místnosti** (firmware 0.20.0): podlaha za otevřenými dveřmi a průchody a názvy sousedních místností, každé má svůj přepínač.
+- **Přepínače platí ve 2D i 3D:** „Kudy se sedá a opěradla“ a „Rozměry místnosti“ dosud fungovaly jen v pohledu shora (firmware 0.20.0).
+- Část nastavení karty „Co ukázat“ se jmenuje „Zobrazit“. U mřížky je napsáno, na jaké podlaze je vidět.
+
 ## 0.11.1
 
 - **Karta zůstává u své místnosti:** je navázaná na stálé číslo místnosti. Nezmění ji přejmenování ani přepnutí radaru jinam. Karty z dřívějška se samy vrátí ke své místnosti.

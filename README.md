@@ -78,7 +78,7 @@ Plné kolečko je osoba, kterou radar vidí. Prázdné je odhad: radar ji ztrati
 Každá karta má vlastní nastavení, stejná místnost tedy může být na dashboardu víckrát a pokaždé vypadat jinak. Upravit dashboard → Upravit u karty:
 
 - **Vzhled:** 3D pohled; barvy podle Home Assistanta, světlé, nebo tmavé; pozadí jako na webu radaru, nebo jako ostatní karty; barva osob a stop; největší výška mapy
-- **Co ukázat:** nadpis, počet osob, stopy pohybu (posledních 30 sekund), historie příchodů a odchodů (posledních 60 událostí, po restartu radaru začíná znovu), nábytek a jeho popisky, kudy se sedá, stav světel, televize a dalších prvků, tmavnutí mapy (podle stropního světla, podle čidla osvětlení, nebo nikdy), hodnoty místnosti, dveře a okna, mřížka, rozměry, značka radaru, zóny
+- **Zobrazit:** nadpis, počet osob, stopy pohybu (posledních 30 sekund), historie příchodů a odchodů (posledních 60 událostí, po restartu radaru začíná znovu), nábytek a jeho popisky, kudy se sedá, stav světel, televize a dalších prvků, tmavnutí mapy (podle čidla osvětlení, podle denní doby, podle stropního světla, nebo nikdy), hodnoty místnosti, dveře a okna, průchody do sousedních místností a jejich názvy, mřížka, rozměry, značka radaru, zóny
 
 Vypnutí nábytku ho jen skryje, osoby ho obcházejí dál.
 
