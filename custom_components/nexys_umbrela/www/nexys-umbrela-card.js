@@ -371,6 +371,11 @@ function inPage(theme) {
   const enter = () => { const g = data?.scene.guest; if (g) try { openRoom(g.id).then(() => { drawn = 0; }); } catch (_) { /* stránka před 0.11.0 další místnosti nezná */ } };
   addEventListener('message', e => {
     if (e.source !== parent || !e.data?.umbrela) return;
+    if (Array.isArray(e.data.gates)) {
+      // Jména dveří do historie zná stránka od programu 0.22.0
+      try { send({ gates: e.data.gates.map(([x, y]) => [`${x},${y}`, gateOf(x / 100, y / 100)]) }); } catch (_) { /* starší stránka */ }
+      return;
+    }
     if ('turn' in e.data) { try { D3.turn = e.data.turn; drawn = 0; } catch (_) { /* starší stránka bez 3D */ } return; }
     const old = data, now = e.data;
     max = now.max;
@@ -405,6 +410,9 @@ function inPage(theme) {
   });
 }
 
+// Řádek historie a jeho části
+const row = (...parts) => { const d = document.createElement('div'); d.append(...parts); return d; };
+const cell = (tag, text) => { const c = document.createElement(tag); c.textContent = text; return c; };
 class NexysUmbrelaCard extends HTMLElement {
   setConfig(config) {
     const same = this._config && this.shadowRoot && this._config.radar === config?.radar, view = JSON.stringify(this._config?.view);
@@ -413,7 +421,7 @@ class NexysUmbrelaCard extends HTMLElement {
     if (same) return void this._apply();   // stejný radar: mapa běží dál, jen se změní vzhled
     this._stop();
     // Jiná místnost: nic z té předchozí nesmí zůstat
-    this._scene = this._people = this._radar = this._places = this._turn = this._yaw = this._sight = undefined;
+    this._rows = this._gates = this._scene = this._people = this._radar = this._places = this._turn = this._yaw = this._sight = undefined;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
       ha-card{--bg:#1a1b1e;--fg:#e6e7ea;--soft:#a3a6ad;--warn:#ffb199;--edge:#9a9da5;display:block;overflow:hidden;background:var(--bg);color:var(--fg);padding:10px 12px 12px;box-sizing:border-box}
@@ -754,25 +762,31 @@ class NexysUmbrelaCard extends HTMLElement {
     clearTimeout(this._later);
     const box = this.shadowRoot.querySelector('details'), list = box.querySelector('.list'), run = this._run;
     if (!box.open || box.hidden || !this._radar || !this.isConnected) return;
-    const row = (...parts) => { const d = document.createElement('div'); d.append(...parts); return d; };
-    const cell = (tag, text) => { const c = document.createElement(tag); c.textContent = text; return c; };
     try {
       const rows = await this._hass.callWS({ type: 'nexys_umbrela/history', radar: this._radar });
       if (run !== this._run) return;
-      const today = new Date().toDateString();
-      list.replaceChildren(...rows.map(([at, num, count, why]) => {
-        const t = new Date(at * 1000), day = t.toDateString() === today ? '' : t.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' ';
-        const r = row(cell('time', day + t.toLocaleTimeString('cs-CZ')), cell('span', why), cell('b', count));
-        r.lastChild.title = 'Počet osob potom';
-        if (num < 0) r.className = 'off';
-        return r;
-      }));
-      if (!rows.length) list.replaceChildren(row(cell('span', 'Zatím žádný příchod ani odchod.')));
+      this._rows = rows;
+      this._passed();
+      const gates = rows.filter(r => r.length > 5).map(r => [r[4], r[5]]);
+      if (gates.length) this._frame?.contentWindow?.postMessage({ umbrela: true, gates }, '*');
     } catch (_) {
       if (run !== this._run) return;
       list.replaceChildren(row(cell('span', 'Historii se nepodařilo načíst.')));
     }
     this._later = setTimeout(() => this._history(), 5000);
+  }
+  _passed() {
+    const list = this.shadowRoot.querySelector('details .list'), today = new Date().toDateString();
+    list.replaceChildren(...(this._rows || []).map(([at, num, count, why, x, y]) => {
+      const t = new Date(at * 1000), day = t.toDateString() === today ? '' : t.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' ';
+      const gate = x === undefined ? '' : this._gates?.get(`${x},${y}`), what = cell('span', gate ? why.replace(/ dveřmi$/, '') + ': ' : why);
+      if (gate) what.append(cell('strong', gate));
+      const r = row(cell('time', day + t.toLocaleTimeString('cs-CZ')), what, cell('b', count));
+      r.lastChild.title = 'Počet osob potom';
+      if (num < 0) r.className = 'off';
+      return r;
+    }));
+    if (!this._rows?.length) list.replaceChildren(row(cell('span', 'Zatím žádný příchod ani odchod.')));
   }
   // Stránka radaru v odděleném rámu
   _show(html) {
@@ -802,6 +816,10 @@ class NexysUmbrelaCard extends HTMLElement {
       if (this._home()) this._turn = this._home();   // vlastní výchozí pohled má přednost před naposledy otočeným
       if (this._turn) this._view3(this._turn);
       if (this._scene && this._people) this._update();
+    }
+    if (Array.isArray(e.data.gates)) {
+      const names = new Map(e.data.gates.filter(g => Array.isArray(g) && typeof g[1] === 'string')), old = this._gates;
+      if (names.size !== old?.size || [...names].some(([k, v]) => old.get(k) !== v)) { this._gates = names; this._passed(); }
     }
     if ('sight' in e.data) {
       const old = JSON.stringify(this._home());

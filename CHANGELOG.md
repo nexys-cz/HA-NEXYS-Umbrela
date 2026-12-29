@@ -1,5 +1,9 @@
 # Změny
 
+## 0.12.1
+
+- **Historie příchodů a odchodů ukazuje jméno dveří**, kterými osoba prošla (firmware 0.22.0). Dveře bez jména se popíšou podle stěny, například „Dveře vlevo“.
+
 ## 0.12.0
 
 - **Tmavnutí mapy podle denní doby:** mapa se stmívá se západem slunce a ráno se zase rozsvítí. Čidlo osvětlení k tomu není potřeba.

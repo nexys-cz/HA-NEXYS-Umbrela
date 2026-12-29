@@ -282,10 +282,10 @@ class Radar:
             return self._page
 
     async def async_history(self) -> list[list[Any]]:
-        """Příchody a odchody, nejnovější první: čas, číslo osoby, počet potom, co se stalo."""
+        """Příchody a odchody, nejnovější první: čas, číslo osoby, počet potom, co se stalo a kudy (cm od radaru, od programu 0.22.0)."""
         data = await (await self._get("/umbrela/historie")).json(content_type=None)
         now = time.time()
-        return [[round(now - e[0] / 1000), e[1], e[4], e[5]] for e in data["e"]]
+        return [[round(now - e[0] / 1000), e[1], e[4], e[5], *e[6:8]] for e in data["e"]]
 
     async def _plans(self) -> None:
         while True:
