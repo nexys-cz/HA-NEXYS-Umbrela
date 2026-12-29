@@ -17,7 +17,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from .const import CONF_AREA, CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, CONF_WEATHER, DOMAIN, ROOM_CLIMATE, ROOM_OTHER, ROOM_VALUES
 from .discovery import Found, async_scan, async_whois, is_umbrela
 from .plan import Device, devices
-from .rooms import MAIN, ROOM, card_id
+from .rooms import MAIN, ROOM, card_id, ordered
 
 MANUAL = "manual"
 
@@ -183,8 +183,7 @@ class UmbrelaOptionsFlow(OptionsFlow):
                     options[CONF_WEATHER] = weather
                 return self.async_create_entry(data=options)
         radar = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
-        rooms = [s for s in entry.subentries.values() if s.subentry_type == ROOM]
-        rooms.sort(key=lambda s: (s.unique_id != MAIN, s.title.casefold()))
+        rooms = ordered(entry)
         schema = vol.Schema({
             vol.Required(CONF_HOST): str,
             vol.Optional(CONF_WEATHER): selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),

@@ -1,7 +1,7 @@
 """Společné konstanty."""
 
 DOMAIN = "nexys_umbrela"
-VERSION = "0.11.0"
+VERSION = "0.11.1"
 REPOSITORY = "nexys-cz/NEXYS-Umbrela-HA"
 OLD_REPOSITORY = "nexys-cz/HA-NEXYS-Umbrela"  # název do verze 0.10.1, obchod ho může mít ještě uložený
 CONF_MAC = "mac"
@@ -28,5 +28,6 @@ PLAN_SECONDS = 300      # jak často číst výkres místnosti pro jistotu, změ
 ROOMS_SECONDS = 60      # jak často se podívat na seznam místností
 ROOMS_VIEWED = 10       # totéž, když je otevřená mapa místnosti bez radaru
 PEOPLE_SECONDS = 0.3    # polohy osob, jen když se někdo dívá na mapu
+PAGE_SECONDS = 40        # stažení stránky s mapou
 SILENCE_SECONDS = 45    # po takové době ticha je radar nedostupný
 LOST_SECONDS = 180      # potom ho začít hledat na jiné IP adrese

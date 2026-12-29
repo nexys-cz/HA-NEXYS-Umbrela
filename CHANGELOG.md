@@ -1,5 +1,11 @@
 # Změny
 
+## 0.11.1
+
+- **Karta zůstává u své místnosti:** je navázaná na stálé číslo místnosti. Nezmění ji přejmenování ani přepnutí radaru jinam. Karty z dřívějška se samy vrátí ke své místnosti.
+- **Mapa se načte i přes slabší Wi-Fi:** na stránku radaru se čeká déle a karta mezitím napíše, že mapu načítá. Po restartu radaru se stejná stránka nestahuje znovu.
+- Místnosti jsou ve stejném pořadí jako na stránce radaru a přepnutím radaru se nepřehází (firmware 0.19.2).
+
 ## 0.11.0
 
 - Radar jde přepnout do jiné místnosti (firmware 0.19.0, tlačítko „Přepnout radar sem“). Propojené entity, hodnoty nad mapou i oblast zůstanou každé místnosti, nic se nemusí nastavovat znovu.

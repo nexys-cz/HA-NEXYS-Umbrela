@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .radar import Radar
-from .rooms import MAIN, ROOM, card_id, split_id
+from .rooms import MAIN, card_id, ordered, split_id
 
 
 @callback
@@ -31,10 +31,14 @@ def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     """Seznam místností. Umbrela, která se ještě nepřipojila, má jen tu svou."""
     entries, out = hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False), []
     for entry in entries:
-        rooms = [(card_id(entry.unique_id, s.unique_id), s.title) for s in entry.subentries.values() if s.subentry_type == ROOM]
-        rooms.sort(key=lambda r: (r[0] != entry.unique_id, r[1].casefold()))
-        for number, name in rooms or [(entry.unique_id, entry.title)]:
-            out.append({"id": number, "title": f"{entry.title} – {name}" if len(entries) > 1 and name != entry.title else name})
+        ready = entry.state is ConfigEntryState.LOADED
+        for sub in ordered(entry) or [None]:
+            key, name = (sub.unique_id, sub.title) if sub else (MAIN, entry.title)
+            out.append({
+                "id": entry.runtime_data.rooms_known.card(key) if ready else card_id(entry.unique_id, key),
+                "title": f"{entry.title} – {name}" if len(entries) > 1 and name != entry.title else name,
+                "guest": key != MAIN, "ready": ready,
+            })
     connection.send_result(msg["id"], out)
 
 
@@ -78,13 +82,17 @@ def ws_watch(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         connection.send_error(msg["id"], "not_ready", "Radar není dostupný")
         return
     radar: Radar = entry.runtime_data
-    room = split_id(msg["radar"])[1]
-    if room == radar.rooms[MAIN].uid:  # karta místnosti, do které se radar mezitím přepnul
-        room = MAIN
+    wanted = split_id(msg["radar"])[1]
+    room = radar.rooms_known.room(wanted)
     sent: dict[str, Any] = {}
 
     @callback
     def push() -> None:
+        if radar.rooms_known.room(wanted) != room:  # radar se přepnul, karta se připojí znovu
+            if "moved" not in sent:
+                sent["moved"] = True
+                connection.send_message(websocket_api.event_message(msg["id"], {"moved": True}))
+            return
         scene = radar.scene(room)
         if scene is None:
             if sent.get("scene") is not None or not sent:

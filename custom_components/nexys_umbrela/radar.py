@@ -24,7 +24,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, CONF_WEATHER, DOMAIN, LOST_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, ROOMS_SECONDS, ROOMS_VIEWED, SILENCE_SECONDS, SUN, VERSION
+from .const import CONF_LINKS, CONF_MAC, CONF_ROOM, CONF_SHOW, CONF_WEATHER, DOMAIN, LOST_SECONDS, PAGE_SECONDS, PEOPLE_SECONDS, PLAN_SECONDS, ROOMS_SECONDS, ROOMS_VIEWED, SILENCE_SECONDS, SUN, VERSION
 from .discovery import async_relocate, async_whois
 from .plan import complete, devices, match, revision, seats, title, views, zone_names
 from .rooms import MAIN, Room, Rooms, hub_id, listed, subentry
@@ -77,6 +77,8 @@ class Radar:
         self.map_wrong = False
         self.people_ok = False
         self._page = ""
+        self._page_version = ""
+        self._page_lock = asyncio.Lock()
         self._boot = 0
         self._ready = asyncio.Event()
         self._listeners: set[Callable[[], None]] = set()
@@ -167,8 +169,9 @@ class Radar:
             return
         self.online = online
         if online:
-            self._boot += 1  # po restartu může mít radar novou stránku
-            self._page = ""
+            if FIRMWARE not in self.states:  # starý program verzi nehlásí, po restartu může mít novou stránku
+                self._boot += 1
+                self._page = ""
             self._rooms_due.set()
         else:
             self._lost_since = time.monotonic()
@@ -177,8 +180,13 @@ class Radar:
         self._changed()
 
     # ---- čtení z radaru -------------------------------------------------
-    async def _get(self, path: str) -> aiohttp.ClientResponse:
-        reply = await self._http.get(f"http://{self.host}{path}", timeout=aiohttp.ClientTimeout(total=6))
+    @property
+    def first_room(self) -> str:
+        """Místnost, kde radar visel, když ho integrace poznala."""
+        return str(self._seats.get("first", ""))
+
+    async def _get(self, path: str, seconds: float = 6) -> aiohttp.ClientResponse:
+        reply = await self._http.get(f"http://{self.host}{path}", timeout=aiohttp.ClientTimeout(total=seconds))
         reply.raise_for_status()
         return reply
 
@@ -264,12 +272,14 @@ class Radar:
 
     async def async_page(self) -> str:
         """Stránka radaru, kterou karta ukazuje."""
-        if not self._page:
-            boot, page = self._boot, await (await self._get("/radar")).text("utf-8", "replace")
-            if boot != self._boot:
-                return page
-            self._page = page
-        return self._page
+        async with self._page_lock:  # víc karet najednou, jedno stažení
+            if not self._page:
+                # Stránka je velká, na slabší Wi-Fi to chvíli trvá
+                boot, page = self._boot, await (await self._get("/radar", PAGE_SECONDS)).text("utf-8", "replace")
+                if boot != self._boot:
+                    return page
+                self._page = page
+            return self._page
 
     async def async_history(self) -> list[list[Any]]:
         """Příchody a odchody, nejnovější první: čas, číslo osoby, počet potom, co se stalo."""
@@ -371,6 +381,9 @@ class Radar:
     @callback
     def _take_version(self, version: str) -> None:
         """Po nahrání nového firmwaru přepíše verzi i bez restartu Home Assistantu."""
+        if version != self._page_version:  # nový program má i novou stránku
+            self._page_version, self._page = version, ""
+            self._boot += 1
         self.version = version
         registry = dr.async_get(self.hass)
         device = registry.async_get_device_by_identifier((DOMAIN, hub_id(self.mac)), self.entry.entry_id)

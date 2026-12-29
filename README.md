@@ -69,7 +69,7 @@ Propojení vydrží i přesunutí a přejmenování prvku ve výkresu. Radar o s
 
 ## Mapa na dashboard
 
-Upravit dashboard → Přidat kartu → **NEXYS Umbrela** → vyber místnost. Po instalaci může být potřeba obnovit stránku (Ctrl+F5).
+Upravit dashboard → Přidat kartu → **NEXYS Umbrela** → vyber místnost. Karta zůstane u vybrané místnosti, i když ji přejmenuješ nebo radar přepneš jinam. Po instalaci může být potřeba obnovit stránku (Ctrl+F5).
 
 Karta ukazuje přímo mapu ze stránky radaru, takže je vždy stejná jako na jeho webu, včetně obcházení nábytku. Změna výkresu se v ní objeví do půl minuty.
 

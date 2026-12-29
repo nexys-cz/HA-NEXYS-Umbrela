@@ -69,15 +69,24 @@ def subentry(entry: ConfigEntry, key: str) -> ConfigSubentry | None:
     return next((s for s in entry.subentries.values() if s.subentry_type == ROOM and s.unique_id == key), None)
 
 
+def ordered(entry: ConfigEntry) -> list[ConfigSubentry]:
+    """Místnosti ve stejném pořadí jako na stránce radaru."""
+    known = list(entry.runtime_data.rooms) if entry.state is ConfigEntryState.LOADED else [MAIN]
+    return sorted(
+        (s for s in entry.subentries.values() if s.subentry_type == ROOM),
+        key=lambda s: (known.index(s.unique_id) if s.unique_id in known else len(known), s.title.casefold()),
+    )
+
+
 def card_id(mac: str, key: str) -> str:
-    """Označení místnosti pro kartu; místnost s radarem má stejné jako dřív celý radar."""
+    """Označení zařízení místnosti; ta, kde je radar, má stejné jako dřív celý radar."""
     return mac if key == MAIN else f"{mac}/{key}"
 
 
 def split_id(value: str) -> tuple[str, str]:
-    """Opak card_id."""
-    mac, _, key = value.partition("/")
-    return mac, key or MAIN
+    """Umbrela a stálé číslo místnosti, jak je má uložené karta."""
+    mac, _, uid = value.partition("/")
+    return mac, uid
 
 
 def rooms_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -95,6 +104,7 @@ class Rooms:
         self._store = rooms_store(hass, entry.entry_id)
         self._known: set[str] = set()
         self._kept: dict[str, dict[str, Any]] = {}
+        self.home = ""   # číslo první místnosti; karta ji má uloženou jen jako adresu Umbrely
         self.main = ""   # číslo místnosti, kde radar visel naposledy
         self._areas: dict[str, str] = {}  # oblast místnosti, ze které radar právě odešel
 
@@ -103,9 +113,24 @@ class Rooms:
         data = await self._store.async_load() or {}
         self._known, self._kept = set(data.get("known", ())), dict(data.get("kept", {}))
         self.main = str(data.get("main", ""))
+        self.home = str(data.get("home") or self.radar.first_room)
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"known": sorted(self._known), "kept": self._kept, "main": self.main}, 1)
+        self._store.async_delay_save(lambda: {"known": sorted(self._known), "kept": self._kept, "main": self.main, "home": self.home}, 1)
+
+    # ---- karta: místnost se pozná podle stálého čísla, ne podle názvu ani radaru ----
+    def card(self, key: str) -> str:
+        """Označení místnosti pro kartu. Zůstává stejné, i když se radar přepne jinam."""
+        mac, uid = self.entry.data[CONF_MAC], self.radar.rooms[MAIN].uid if key == MAIN else key
+        if uid in ("", "0") or uid == self.home:
+            return mac
+        return f"{mac}/{uid}"
+
+    def room(self, uid: str) -> str:
+        """Místnost, kterou má karta ukázat; prázdné číslo je první místnost."""
+        now = self.radar.rooms[MAIN].uid
+        uid = uid or self.home
+        return MAIN if uid in ("", "0", now) else uid
 
     def removed(self) -> list[Room]:
         """Místnosti, které v Home Assistantu někdo smazal; samy se nevrátí."""
@@ -115,8 +140,10 @@ class Rooms:
     def sync(self) -> list[str]:
         """Přidá, přejmenuje a odebere položky. Vrátí názvy přidaných."""
         entries, entry, added = self.hass.config_entries, self.entry, []
-        before = (set(self._known), dict(self._kept), self.main)
+        before = (set(self._known), dict(self._kept), self.main, self.home)
         self._follow_radar()
+        if not self.home and self.main:
+            self.home = self.main
         main_lost = subentry(entry, MAIN) is None and entry.state is ConfigEntryState.LOADED
         for key, room in self.radar.rooms.items():
             title = room.name or entry.title
@@ -140,7 +167,7 @@ class Rooms:
                         self._kept[sub.unique_id] = dict(sub.data)
                     entries.async_remove_subentry(entry, sub.subentry_id)
             self._known &= set(self.radar.rooms)
-        if (self._known, self._kept, self.main) != before:
+        if (self._known, self._kept, self.main, self.home) != before:
             self._save()
         self._devices()
         if main_lost:
